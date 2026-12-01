@@ -171,6 +171,22 @@ test('a rejected output render must not publish headings from the failed documen
   source.destroy()
 })
 
+test('TOC source observers receive a snapshot after the matching fragment targets exist', () => {
+  const source = createTocSource()
+  const container = document.createElement('div')
+  const heading = document.createElement('h2')
+  heading.dataset.blockType = 'heading'
+  heading.dataset.blockId = 'h2'
+  const renderer = { renderTo(_doc, target) { target.append(heading) } }
+  const seen = []
+  source.subscribe(() => { seen.push(heading.id) })
+
+  renderTocDocument(renderer, documentData, container, { source, anchorPrefix: 'article-' })
+
+  assert.deepEqual(seen, ['article-00680032'])
+  source.destroy()
+})
+
 for (const [label, blocks] of [
   ['a replacement heading', [{ id: 'next', type: 'heading', dataVersion: 2, data: { text: 'Next', level: 2 } }]],
   ['an empty document', []],

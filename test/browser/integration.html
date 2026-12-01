@@ -9,6 +9,7 @@ import { createParagraphPlugin } from '../../rector/plugins/paragraph/index.js'
 import { createHeadingPlugin } from '../../rector/plugins/heading/index.js'
 import { createMentionPlugin } from '../../rector/inline-plugins/mention/index.js'
 import { EditorRenderer } from '../../rector/renderer/index.js'
+import { checkTocStability } from './stability.js'
 import {
   createTocPlugin, createTocSource, createTocRenderer,
   renderTocDocument, tocAnchorId, htmlToText, collectTocHeadings,
@@ -265,6 +266,7 @@ try {
   editor.destroy()
   equal(source.getHeadings().map(item => item.text), ['#Ada and {{m}}', 'Subheading'],
     'editor destroy unbinds without dropping the last source snapshot')
+  checkTocStability(equal)
   document.body.dataset.status = 'pass'
   document.querySelector('#result').textContent = JSON.stringify({ passed: results.length, results })
 } catch (error) {

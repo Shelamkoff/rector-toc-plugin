@@ -68,7 +68,7 @@ export function renderTocDocument(renderer, documentData, container, { source, a
     throw new TypeError('TOC source prepareDocument must return a commit function')
   }
   renderer.renderTo(documentData, container)
+  applyTocAnchors(container, { anchorPrefix })
   if (commit) commit()
   else source.setDocument(documentData)
-  applyTocAnchors(container, { anchorPrefix })
 }

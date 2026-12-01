@@ -1,11 +1,19 @@
 import { buildTocTree, normalizeTocData, tocAnchorId } from './model.js'
 
+const HEADING_ROOTS = '[data-block-type="heading"][data-block-id]'
+
+function belongsToDocumentScope(heading, scope) {
+  const parentBlock = heading.parentElement?.closest?.('[data-block-type][data-block-id]')
+  return !parentBlock || parentBlock === scope || !scope.contains(parentBlock)
+}
+
 function findHeadingInScope(nav, id) {
   const editor = nav.closest?.('.oe-editor')
   const scope = editor ?? nav.parentElement
   if (!scope?.querySelectorAll) return null
-  for (const element of scope.querySelectorAll('[data-block-type="heading"][data-block-id]')) {
-    if (element.dataset.blockId === id && (!editor || element.closest('.oe-editor') === editor)) {
+  for (const element of scope.querySelectorAll(HEADING_ROOTS)) {
+    if (element.dataset.blockId === id && belongsToDocumentScope(element, scope)
+      && (!editor || element.closest('.oe-editor') === editor)) {
       return element
     }
   }
@@ -31,7 +39,10 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
     // The editor owns heading wrappers, which intentionally lack HTML IDs.
     // The standalone renderer can add permanent fragment IDs separately.
     const heading = findHeadingInScope(nav, blockId)
-    if (heading && heading.id !== tocAnchorId(blockId, anchorPrefix)) {
+    if (heading && (heading.id !== tocAnchorId(blockId, anchorPrefix)
+      || (heading.getRootNode && heading.getRootNode() !== heading.ownerDocument))) {
+      // Browser fragments only address the document tree. A shadow root
+      // needs the same scoped scroll as an editor without fragment IDs.
       event.preventDefault()
       heading.scrollIntoView?.({ block: 'start' })
     }
@@ -135,7 +146,9 @@ export function applyTocAnchors(container, { anchorPrefix } = {}) {
     throw new TypeError('applyTocAnchors requires an element container')
   }
   let count = 0
-  for (const heading of container.querySelectorAll('[data-block-type="heading"][data-block-id]')) {
+  for (const heading of container.querySelectorAll(HEADING_ROOTS)) {
+    // A block can render an independent nested article with its own prefix.
+    if (!belongsToDocumentScope(heading, container)) continue
     heading.id = tocAnchorId(heading.dataset.blockId, anchorPrefix)
     count++
   }
