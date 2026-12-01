@@ -53,11 +53,10 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
   let previousVisible = []
   let renderedLinks = new Map()
   let destroyed = false
+  let rendering = false
+  let pending = null
 
-  const render = (data, headings) => {
-    if (destroyed) return
-    const config = normalizeTocData(data)
-    const visible = headings.filter(entry => entry.level >= config.minLevel && entry.level <= config.maxLevel)
+  const project = ({ config, visible }) => {
     const layout = JSON.stringify([config.title, config.minLevel, config.maxLevel, config.numbered])
     const stable = previousLayout === layout
       && previousVisible.length === visible.length
@@ -67,41 +66,24 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
     if (stable) {
       // A single heading edit changes only its text. Retain every link,
       // nested list, focus owner, listener and structural DOM node.
-      for (let index = 0; index < visible.length; index++) {
+      for (let index = 0; index < visible.length && !destroyed; index++) {
         const entry = visible[index]
         if (entry.text !== previousVisible[index].text) {
           renderedLinks.get(entry.id).textContent = entry.text
         }
       }
-      previousVisible = visible
+      if (!destroyed) previousVisible = visible
       return
     }
-    previousLayout = layout
-    previousVisible = visible
-    renderedLinks = new Map()
-    const active = document.activeElement
-    const focusedId = active && nav.contains(active)
-      ? active.closest?.('a[data-toc-target]')?.dataset.tocTarget
-      : null
-    let nextFocusedLink = null
-    nav.replaceChildren()
-    nav.setAttribute('aria-label', config.title || 'Table of contents')
+    const children = []
+    const links = new Map()
     if (config.title) {
       const title = document.createElement('div')
       title.className = 'rector-toc__title'
       title.textContent = config.title
-      nav.appendChild(title)
+      children.push(title)
     }
-    const roots = buildTocTree(headings, config)
-    if (!roots.length) {
-      const empty = document.createElement('p')
-      empty.className = 'rector-toc__empty'
-      empty.textContent = 'No headings'
-      nav.appendChild(empty)
-      if (focusedId) nav.focus({ preventScroll: true })
-      return
-    }
-    const appendList = (parent, nodes) => {
+    const buildList = nodes => {
       const list = document.createElement(config.numbered ? 'ol' : 'ul')
       list.className = 'rector-toc__list'
       for (const node of nodes) {
@@ -113,18 +95,69 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
         link.dataset.tocTarget = node.id
         link.setAttribute('href', '#' + tocAnchorId(node.id, anchorPrefix))
         link.textContent = node.text
-        renderedLinks.set(node.id, link)
-        if (node.id === focusedId) nextFocusedLink = link
+        links.set(node.id, link)
         item.appendChild(link)
-        if (node.children.length) appendList(item, node.children)
+        if (node.children.length) item.appendChild(buildList(node.children))
         list.appendChild(item)
       }
-      parent.appendChild(list)
+      return list
     }
-    appendList(nav, roots)
-    // Structural edits may rebuild nested lists. Retain logical focus by ID,
-    // or focus the navigation when the selected heading is gone.
-    if (focusedId) (nextFocusedLink ?? nav).focus({ preventScroll: true })
+    const roots = buildTocTree(visible, config)
+    if (roots.length) children.push(buildList(roots))
+    else {
+      const empty = document.createElement('p')
+      empty.className = 'rector-toc__empty'
+      empty.textContent = 'No headings'
+      children.push(empty)
+    }
+    nav.replaceChildren()
+    if (!destroyed) {
+      nav.append(...children)
+      nav.setAttribute('aria-label', config.title || 'Table of contents')
+      previousLayout = layout
+      previousVisible = visible
+      renderedLinks = links
+    }
+  }
+
+  const activeElement = () => nav.getRootNode?.()?.activeElement ?? document.activeElement
+  const render = (data, headings) => {
+    if (destroyed) return
+    const config = normalizeTocData(data)
+    const visible = []
+    for (const entry of headings) {
+      const level = entry.level
+      if (level >= config.minLevel && level <= config.maxLevel) {
+        // A custom source can keep mutable heading records between notifications.
+        visible.push({ id: entry.id, level, text: entry.text })
+      }
+    }
+    pending = { config, visible }
+    if (rendering) return
+
+    const active = activeElement()
+    const focusedId = active && nav.contains(active)
+      ? active.closest?.('a[data-toc-target]')?.dataset.tocTarget
+      : null
+    rendering = true
+    try {
+      // Replacing a focused node can synchronously publish a new source from
+      // blur. Apply that snapshot after the current DOM replacement finishes.
+      while (pending && !destroyed) {
+        const next = pending
+        pending = null
+        project(next)
+      }
+    } finally {
+      rendering = false
+      pending = null
+    }
+    const currentFocus = activeElement()
+    if (!destroyed && focusedId
+      && (!currentFocus || currentFocus === document.body || currentFocus === document.documentElement)) {
+      const target = renderedLinks.get(focusedId) ?? nav
+      target.focus({ preventScroll: true })
+    }
   }
 
   return {
@@ -136,6 +169,7 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
       nav.removeEventListener('click', handleClick)
       renderedLinks.clear()
       previousVisible = []
+      pending = null
     },
   }
 }

@@ -101,6 +101,9 @@ try {
   cdp = await connect(target)
   await cdp.send('Page.enable')
   await cdp.send('Runtime.enable')
+  // Headless navigation can remain active without window focus. The TOC
+  // ownership checks depend on Chromium delivering real focus/blur events.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   const url = 'http://127.0.0.1:' + port + '/test/browser/integration.html'
   await cdp.send('Page.navigate', { url })
   const result = await poll(async () => {

@@ -135,6 +135,30 @@ test('renderer subscriptions clean up and headings get stable anchors', () => {
   source.destroy()
 })
 
+test('a custom source can update its heading record without replacing the mounted link', () => {
+  const entry = { id: 'h2', level: 2, text: 'Previous title' }
+  const entries = [entry]
+  let notify
+  const source = {
+    getHeadings: () => entries,
+    subscribe(callback) {
+      notify = callback
+      return () => { notify = undefined }
+    },
+  }
+  const renderer = createTocRenderer({ source, injectStyles: false })
+  const view = renderer.render(documentData.blocks[1], null, { ownerDocument: document })
+  const link = view.children[1].children[0].children[0]
+  assert.equal(link.textContent, 'Previous title')
+
+  entry.text = 'Updated title'
+  notify(entries)
+
+  assert.equal(view.children[1].children[0].children[0], link)
+  assert.equal(link.textContent, 'Updated title')
+  renderer.destroy(view)
+})
+
 test('navigation inside editor scrolls only its own target and cleans click handlers', () => {
   const source = createTocSource({ document: documentData })
   const plugin = createTocPlugin({ source, injectStyles: false })

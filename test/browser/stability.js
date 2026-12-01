@@ -1,5 +1,8 @@
+import { createEditor } from '../../rector/index.js'
+import { createHeadingPlugin } from '../../rector/plugins/heading/index.js'
+import { createParagraphPlugin } from '../../rector/plugins/paragraph/index.js'
 import { EditorRenderer } from '../../rector/renderer/index.js'
-import { createTocRenderer, createTocSource, renderTocDocument, tocAnchorId, tocSchema } from '../../src/index.js'
+import { createTocPlugin, createTocRenderer, createTocSource, renderTocDocument, tocAnchorId, tocSchema } from '../../src/index.js'
 
 const heading = (id, text) => ({ id, type: 'heading', dataVersion: 2, data: { level: 2, text } })
 const toc = { id: 'toc', type: 'toc', ...tocSchema.encode(tocSchema.createDefault()) }
@@ -87,7 +90,70 @@ function checkNestedArticleNavigation(equal) {
   }
 }
 
+function checkHostFocus(equal) {
+  const source = createTocSource()
+  const renderer = articleRenderer(source)
+  const article = document.body.appendChild(document.createElement('article'))
+  const input = document.body.appendChild(document.createElement('input'))
+  const firstHeading = heading('first', 'First title')
+  try {
+    renderTocDocument(renderer, doc(toc, firstHeading), article, { source })
+    const link = article.querySelector('nav a')
+    link.focus()
+    equal(document.activeElement === link, true, 'the renderer TOC link initially owns focus')
+    let blurred = false
+    link.addEventListener('blur', () => { blurred = true; input.focus() }, { once: true })
+
+    source.setDocument(doc(firstHeading, heading('another', 'Another title')))
+    equal(blurred, true, 'rebuilding the TOC removes the focused link')
+    equal(document.activeElement === input, true, 'the application focus owner survives the TOC update')
+  } finally {
+    renderer.destroy()
+    source.destroy()
+    article.remove()
+    input.remove()
+  }
+}
+
+function checkReentrantViewUpdate(equal) {
+  const holder = document.body.appendChild(document.createElement('div'))
+  const first = heading('first', 'First title')
+  const source = createTocSource({ document: doc(first) })
+  let editor
+  try {
+    editor = createEditor({
+      holder,
+      injectStyles: false,
+      plugins: [createParagraphPlugin({ injectStyles: false }), createHeadingPlugin({ injectStyles: false }),
+        createTocPlugin({ source, injectStyles: false })],
+      data: doc(toc, first),
+    })
+    const view = holder.querySelector('nav.rector-toc')
+    const link = view.querySelector('a')
+    link.focus()
+    let blurred = false
+    link.addEventListener('blur', () => {
+      blurred = true
+      source.setDocument(doc(first, heading('second', 'Second title')))
+    }, { once: true })
+
+    editor.blocks.update(toc.id, current => ({ data: { ...current.data, title: 'Updated TOC' } }))
+
+    equal(blurred, true, 'a settings change can synchronously publish a new source from blur')
+    equal([...view.querySelectorAll('.rector-toc__title')].map(node => node.textContent), ['Updated TOC'],
+      'the latest view retains the new settings once')
+    equal([...view.querySelectorAll('a')].map(node => node.textContent), ['First title', 'Second title'],
+      'a reentrant source update supplies the latest links')
+  } finally {
+    editor?.destroy()
+    source.destroy()
+    holder.remove()
+  }
+}
+
 export function checkTocStability(equal) {
   checkReentrantRender(equal)
   checkNestedArticleNavigation(equal)
+  checkHostFocus(equal)
+  checkReentrantViewUpdate(equal)
 }
