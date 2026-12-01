@@ -202,7 +202,7 @@ try {
   document.body.appendChild(styleHolder)
   const styledPlugin = createTocPlugin({ source: styledSource })
   const tocStyleUrl = styledPlugin.styles[0]
-  assert(typeof tocStyleUrl === 'string' && tocStyleUrl.endsWith('/toc.css'),
+  assert(typeof tocStyleUrl === 'string' && new URL(tocStyleUrl).pathname.endsWith('/toc.css'),
     'default TOC plugin advertises its real stylesheet URL')
   const tocStyles = () => [...document.querySelectorAll('link[data-oe-style]')]
     .filter(link => link.href === tocStyleUrl)

@@ -1,7 +1,7 @@
 import { createTocView, applyTocAnchors } from './dom.js'
 import { tocSchema, TOC_TYPE, tocAnchorId } from './model.js'
 
-const CSS = new URL('./toc.css', import.meta.url).href
+const CSS = new URL('./toc.css?no-inline', import.meta.url).href
 
 /** Pair with createTocPlugin using the same data schema. */
 export function createTocRenderer(options = {}) {

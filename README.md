@@ -20,6 +20,19 @@ npm install @shelamkoff/rector @shelamkoff/rector-toc-plugin
 
 **Requires Rector v2.** The package remains unpublished until an npm release is performed; it can be installed from its Git repository in the meantime. `@shelamkoff/rector` is a peer dependency. Styles are automatically injected when used as a registered Rector plugin/renderer, or set `injectStyles: false` and import `@shelamkoff/rector-toc-plugin/styles.css` yourself.
 
+With Vite's default development dependency optimizer, import the styles in
+your application and use `injectStyles: false` on the editor and renderer.
+
+~~~js
+import '@shelamkoff/rector/styles.css'
+import '@shelamkoff/rector-toc-plugin/styles.css'
+~~~
+
+If you prefer automatic injection in the Vite development server, add
+`@shelamkoff/rector` and `@shelamkoff/rector-toc-plugin` to `optimizeDeps.exclude`.
+Vite's production build emits the automatically injected TOC stylesheet as a
+local asset, so it can load with a `style-src 'self'` policy.
+
 ## Editor usage
 
 ~~~js

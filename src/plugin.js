@@ -1,7 +1,7 @@
 import { tocSchema, TOC_TYPE, tocAnchorId } from './model.js'
 import { createTocView } from './dom.js'
 
-const CSS = new URL('./toc.css', import.meta.url).href
+const CSS = new URL('./toc.css?no-inline', import.meta.url).href
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
 
 function settingsPanel(context) {

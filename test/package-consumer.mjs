@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { copyFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +9,7 @@ const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const rector = join(root, 'rector')
 const typescript = join(rector, 'node_modules/typescript/bin/tsc')
+const vite = join(rector, 'node_modules/vite/bin/vite.js')
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const temp = await mkdtemp(join(tmpdir(), 'rector-toc-consumer-'))
 const consumer = join(temp, 'consumer')
@@ -52,6 +53,21 @@ try {
     '--target', 'ES2022', 'check.ts',
   ], consumer)
   console.log('packed consumer: public TypeScript declarations valid')
+  await writeFile(join(consumer, 'index.html'), '<script type="module" src="./style-check.mjs"></script>')
+  await writeFile(join(consumer, 'style-check.mjs'), `
+    import { createTocPlugin, createTocRenderer, createTocSource } from '@shelamkoff/rector-toc-plugin'
+    const source = createTocSource()
+    document.body.dataset.tocEditorStyle = createTocPlugin({ source }).styles[0]
+    document.body.dataset.tocRendererStyle = createTocRenderer({ source }).styles[0]
+  `)
+  await run(process.execPath, [vite, 'build'], consumer)
+  const assets = join(consumer, 'dist/assets')
+  const stylesheets = (await readdir(assets)).filter(name => name.endsWith('.css'))
+  const contents = await Promise.all(stylesheets.map(name => readFile(join(assets, name), 'utf8')))
+  if (!contents.some(css => css.includes('.rector-toc'))) {
+    throw new Error('Vite must emit a separate TOC stylesheet for the packed consumer')
+  }
+  console.log('packed consumer: Vite emits a separate TOC stylesheet')
 } finally {
   await rm(temp, { recursive: true, force: true })
 }
