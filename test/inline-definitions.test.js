@@ -50,6 +50,15 @@ test('TOC never resolves a token inside the canonical oe-inline-literal marker',
     'Real @Ada and {{m}}')
 })
 
+test('TOC matches the canonical literal class with the same case as Rector', () => {
+  const inlinePlugins = [inlineDefinition('mention', data => '@' + data.name)]
+  const documentData = heading(
+    '<span class="OE-INLINE-LITERAL">{{m}}</span> and <SPAN CLASS="oe-inline-literal">{{m}}</SPAN>',
+    { m: { type: 'mention', dataVersion: 1, data: { name: 'Ada' } } },
+  )
+  assert.equal(collectTocHeadings(documentData, { inlinePlugins })[0].text, '@Ada and {{m}}')
+})
+
 test('TOC captures inline definitions once and respects schema versions and toText receiver', () => {
   const definition = inlineDefinition('mention', function (data) { return this.prefix + data.name })
   definition.prefix = '@'

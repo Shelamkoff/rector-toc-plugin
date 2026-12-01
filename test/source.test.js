@@ -82,6 +82,22 @@ test('observer exceptions are isolated and a source cannot bind twice', () => {
   source.destroy()
 })
 
+test('asynchronous observer failures reach onError without interrupting other subscribers', async () => {
+  const errors = []
+  const failure = new Error('async listener failed')
+  const source = createTocSource({ onError: error => { errors.push(error) } })
+  source.subscribe(async () => { throw failure })
+  const seen = []
+  source.subscribe(headings => { seen.push(headings[0].text) })
+
+  source.setDocument(doc(heading('first', 'Published')))
+  await new Promise(resolve => setImmediate(resolve))
+
+  assert.deepEqual(seen, ['Published'])
+  assert.deepEqual(errors, [failure])
+  source.destroy()
+})
+
 
 test('destroy during initial binding does not subscribe a disposed source', () => {
   const editor = createMockEditor(doc(heading('a', 'A')))

@@ -110,20 +110,20 @@ function richTextToText(html, resolveInlineToken) {
     }
     if (j === html.length) { rawText += html.slice(i); break }
     flushText()
-    const tag = html.slice(i + 1, j).trim().toLowerCase()
+    const tag = html.slice(i + 1, j).trim()
     // Rector's oe-inline-literal span marks author-typed {{id}} text.
     // The sidecar cannot turn marked literal text into a widget reference.
     // Track nested spans; ordinary inline-formatting tags do not alter scope.
-    if (/^\/span(?:\s|$)/.test(tag)) {
+    if (/^\/span(?:\s|$)/i.test(tag)) {
       if (spanStack.pop()) literalSpanDepth--
-    } else if (/^span(?:\s|\/|$)/.test(tag) && !/\/\s*$/.test(tag)) {
-      const classAttribute = /(?:^|\s)class\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/.exec(tag)
+    } else if (/^span(?:\s|\/|$)/i.test(tag) && !/\/\s*$/.test(tag)) {
+      const classAttribute = /(?:^|\s)class\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag)
       const literal = (classAttribute?.[1] ?? classAttribute?.[2] ?? classAttribute?.[3] ?? '')
         .split(/\s+/).includes('oe-inline-literal')
       spanStack.push(literal)
       if (literal) literalSpanDepth++
     }
-    if (/^\/?(?:br|p|div|li)(?:\s|\/|$)/.test(tag)) result += ' '
+    if (/^\/?(?:br|p|div|li)(?:\s|\/|$)/i.test(tag)) result += ' '
     i = j + 1
   }
   flushText()

@@ -85,7 +85,12 @@ export function createTocSource(options = {}) {
           // the current snapshot rather than send duplicate/stale values.
           if (headings !== snapshot) { superseded = true; break }
           if (!subscribers.has(subscription)) continue
-          try { subscription.callback(snapshot) } catch (error) { report(error) }
+          try {
+            const result = subscription.callback(snapshot)
+            if (result && (typeof result === 'object' || typeof result === 'function')) {
+              Promise.resolve(result).catch(report)
+            }
+          } catch (error) { report(error) }
         }
       } while (superseded && !destroyed)
     } finally {

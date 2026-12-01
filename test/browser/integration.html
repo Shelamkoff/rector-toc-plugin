@@ -40,9 +40,11 @@ let editor, renderer, source, renderedSource, unbind
 let styledEditor, styledSource, styleHolder
 
 try {
-  source = createTocSource()
+  const inlinePlugins = [createMentionPlugin({ trigger: '#' })]
+  source = createTocSource({ inlinePlugins })
   editor = createEditor({
     holder: editorNode,
+    inlinePlugins,
     plugins: [
       createParagraphPlugin({ injectStyles: false }),
       createHeadingPlugin({ injectStyles: false }),
@@ -62,9 +64,7 @@ try {
     ...heading('mentions', 'Hello {{m}} and <span class="oe-inline-literal">{{m}}</span>'),
     inline: { m: { type: 'mention', dataVersion: 1, data: { id: '42', name: 'Ada' } } },
   }
-  const mentionHeadings = collectTocHeadings(documentData(mentionBlock), {
-    inlinePlugins: [createMentionPlugin({ trigger: '#' })],
-  })
+  const mentionHeadings = collectTocHeadings(documentData(mentionBlock), { inlinePlugins })
   equal(mentionHeadings[0].text, 'Hello #Ada and {{m}}',
     'registered Rector inline toText resolves owned widgets but preserves author literals')
   equal(htmlToText('&eacute; &notin; &frac12; &#x80;'), 'é ∉ ½ €',
@@ -228,8 +228,18 @@ try {
   styledSource.destroy()
   styleHolder.remove()
 
+  editor.render(documentData({
+    ...heading('new', '<span class="OE-INLINE-LITERAL">{{m}}</span> and <span class="oe-inline-literal">{{m}}</span>'),
+    inline: mentionBlock.inline,
+  }, tocBlock, heading('nested', 'Subheading', 4)))
+  const liveHeading = editorNode.querySelector('[data-block-id="new"] .oe-heading')
+  equal(liveHeading.textContent, '#Ada and {{m}}',
+    'Rector resolves a widget under an ordinary uppercase class and preserves the exact literal marker')
+  equal(labels(editorNode.querySelector('nav.rector-toc')), ['#Ada and {{m}}', 'Subheading'],
+    'the live TOC matches the rendered heading when author and literal classes differ by case')
+
   editor.destroy()
-  equal(source.getHeadings().map(item => item.text), ['Replacement', 'Subheading'],
+  equal(source.getHeadings().map(item => item.text), ['#Ada and {{m}}', 'Subheading'],
     'editor destroy unbinds without dropping the last source snapshot')
   document.body.dataset.status = 'pass'
   document.querySelector('#result').textContent = JSON.stringify({ passed: results.length, results })
