@@ -14,39 +14,15 @@ Automatic, nested and live-updating Table of Contents for [Rector v2](https://gi
 
 ## Install
 
-TOC `0.1.0` uses `@shelamkoff/rector@^2.0.0` as a peer dependency. The supported
-Node range is `^20.19.0 || >=22.12.0`. The verified source pair is Rector `e6538e60` and TOC
-`ebd0ba3b`. [Rector source](https://github.com/Shelamkoff/editor/tree/e6538e60c6d30f93a94734a6b644d269e1477da2) ·
-[TOC source](https://github.com/Shelamkoff/rector-toc-plugin/tree/ebd0ba3bfd4c84477fc18fd1d55b77e9d8a8e11a)
-
-Build the two npm archives from the source checkouts and install them together.
-Run these commands from your application directory with the two checkouts at
-`../editor` and `../rector-toc-plugin`.
+TOC requires Rector 2 and Node.js `^20.19.0 || >=22.12.0`. Install both packages
+in your application.
 
 ~~~sh
-npm ci --prefix ../editor --ignore-scripts
-mkdir -p packages
-npm pack --pack-destination "$PWD/packages" ../editor
-npm pack --pack-destination "$PWD/packages" ../rector-toc-plugin
-npm install ./packages/shelamkoff-rector-2.0.0.tgz ./packages/shelamkoff-rector-toc-plugin-0.1.0.tgz
+npm install @shelamkoff/rector@2 @shelamkoff/rector-toc-plugin
 ~~~
 
-Keep the application's lockfile and use `npm ci` for repeat installations. If a
-fresh install returns `E404` for the registry archive of
-`@shelamkoff/infinite-scroll@1.0.2`, add this entry to the application's
-`package.json` and repeat the same `npm install` command. This override pins
-only the dependency selected through Masonry. Version `1.0.1` was verified in
-a new application with both archives.
-
-~~~json
-{
-  "overrides": {
-    "@shelamkoff/masonry": {
-      "@shelamkoff/infinite-scroll": "1.0.1"
-    }
-  }
-}
-~~~
+Try heading edits and navigation in the live demo, then use the examples below
+to register TOC in your editor and renderer. [Live demo](https://shelamkoff.github.io/editor/#demo)
 
 ### Vite styles
 
