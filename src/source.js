@@ -32,7 +32,8 @@ export function createTocSource(options = {}) {
     throw new TypeError('onError must be a function')
   }
 
-  let headings = collectTocHeadings(options.document ?? EMPTY_DOCUMENT, extraction)
+  const projectDocument = documentData => collectTocHeadings(documentData, extraction)
+  let headings = projectDocument(options.document ?? EMPTY_DOCUMENT)
   let revision = 0
   let destroyed = false
   let binding = null
@@ -51,11 +52,21 @@ export function createTocSource(options = {}) {
   // A prepared projection can be validated before an external DOM renderer
   // mutates its output. Committing a prepared result never re-runs consumers'
   // possibly fallible canonical text extractors.
-  const setDocument = documentData => publishHeadings(collectTocHeadings(documentData, extraction))
-  const prepareDocument = documentData => {
+  const captureProjection = project => {
+    // User callbacks can publish a newer snapshot or retire the source.
     assertLive()
-    const next = collectTocHeadings(documentData, extraction)
     const expectedRevision = revision
+    const next = project()
+    assertLive()
+    if (revision !== expectedRevision) throw new Error('TOC source changed during heading projection')
+    return { next, expectedRevision }
+  }
+  const setDocument = documentData => {
+    const { next } = captureProjection(() => projectDocument(documentData))
+    publishHeadings(next)
+  }
+  const prepareDocument = documentData => {
+    const { next, expectedRevision } = captureProjection(() => projectDocument(documentData))
     let used = false
     return () => {
       assertLive()
@@ -102,15 +113,20 @@ export function createTocSource(options = {}) {
   // Use the immutable transaction payload rather than serializing the entire
   // document on every native keystroke. Structural/multi-block changes and
   // stale external snapshots deliberately fall back to editor.save().
-  const applySingleHeadingUpdate = changes => {
+  const applySingleHeadingUpdate = (changes, assertActive) => {
     if (!Array.isArray(changes) || changes.length !== 1) return false
     const change = changes[0]
     if (change.kind !== 'block.update' || change.before?.type !== 'heading'
       || change.after?.type !== 'heading' || change.after.id !== change.id) return false
     const index = headings.findIndex(item => item.id === change.id)
     if (index === -1) return false
-    const before = collectTocHeadings({ blocks: [change.before] }, extraction)[0]
-    const after = collectTocHeadings({ blocks: [change.after] }, extraction)[0]
+    const { next: [before, after] } = captureProjection(() => {
+      const previous = projectDocument({ blocks: [change.before] })[0]
+      assertActive()
+      const updated = projectDocument({ blocks: [change.after] })[0]
+      assertActive()
+      return [previous, updated]
+    })
     if (!before || !after || !sameHeadings([headings[index]], [before])) return false
     const next = [...headings]
     next[index] = after
@@ -127,6 +143,19 @@ export function createTocSource(options = {}) {
     let active = true
     let offCommitted = () => {}
     let offDestroyed = () => {}
+    const assertActive = () => {
+      if (!active) throw new Error('TOC source retired during editor binding')
+    }
+    const publishEditorDocument = () => {
+      const { next } = captureProjection(() => {
+        const documentData = editor.save()
+        assertActive()
+        const projection = projectDocument(documentData)
+        assertActive()
+        return projection
+      })
+      publishHeadings(next)
+    }
     const unbind = () => {
       if (!active) return
       active = false
@@ -155,7 +184,7 @@ export function createTocSource(options = {}) {
             && (change.before?.type === 'heading' || change.after?.type === 'heading'))
         if (relevant) {
           try {
-            if (!applySingleHeadingUpdate(event.changes)) setDocument(editor.save())
+            if (!applySingleHeadingUpdate(event.changes, assertActive)) publishEditorDocument()
           } catch (error) { report(error) }
         }
       })
@@ -168,9 +197,9 @@ export function createTocSource(options = {}) {
       offDestroyed = destroyed
       // Re-read the canonical model after both observers are installed.
       // A nested update during notification will now be delivered normally.
-      setDocument(editor.save())
+      publishEditorDocument()
       assertLive()
-      if (!active) throw new Error('TOC source retired during editor binding')
+      assertActive()
       return unbind
     } catch (error) {
       unbind()

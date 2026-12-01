@@ -267,6 +267,22 @@ test('a failing TOC heading projection must not change the mounted renderer outp
   source.destroy()
 })
 
+test('a source retired while preparing headings leaves the mounted document in place', () => {
+  const source = createTocSource({
+    textFromBlock(block) {
+      source.destroy()
+      return block.data.text
+    },
+  })
+  const container = document.createElement('div')
+  const oldHeading = document.createElement('h2')
+  container.append(oldHeading)
+  const renderer = { renderTo(_doc, target) { target.replaceChildren() } }
+
+  assert.throws(() => renderTocDocument(renderer, documentData, container, { source }), /source is destroyed/)
+  assert.equal(container.children[0], oldHeading)
+})
+
 
 test('a failed TOC renderer subscription releases its detached navigation listeners', () => {
   let nav

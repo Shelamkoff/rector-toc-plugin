@@ -249,6 +249,63 @@ test('prepared TOC projections publish only after commit and do not repeat notif
   assert.throws(() => source.prepareDocument(doc(heading('h', 'Post-destroy'))), /destroyed/)
 })
 
+for (const project of ['setDocument', 'prepareDocument']) {
+  test(`${project} preserves a newer publication triggered during heading extraction`, () => {
+    const source = createTocSource({
+      textFromBlock(block) {
+        if (block.data.text === 'Earlier request') {
+          source.setDocument(doc(heading('h', 'Later publication')))
+        }
+        return block.data.text
+      },
+    })
+    const published = []
+    source.subscribe(headings => { published.push(headings[0].text) })
+
+    assert.throws(() => source[project](doc(heading('h', 'Earlier request'))), /source changed/)
+    assert.deepEqual(source.getHeadings().map(item => item.text), ['Later publication'])
+    assert.deepEqual(published, ['Later publication'])
+    source.destroy()
+  })
+}
+
+test('a destroyed source rejects writes before calling its extraction callback', () => {
+  let reads = 0
+  const source = createTocSource({
+    textFromBlock(block) { reads++; return block.data.text },
+  })
+  source.destroy()
+
+  assert.throws(() => source.setDocument(doc(heading('h', 'Rejected'))), /destroyed/)
+  assert.equal(reads, 0)
+})
+
+test('a retired editor binding does not publish an in-progress heading update', () => {
+  const before = heading('h', 'Shared label')
+  const changed = heading('h', 'Retired edit')
+  const former = createMockEditor(doc(before))
+  const current = createMockEditor(doc(before, heading('next', 'Current editor')))
+  const source = createTocSource({
+    textFromBlock(block) {
+      if (block.data.text === 'Retired edit') {
+        detach()
+        source.bindEditor(current)
+      }
+      return block.data.text
+    },
+  })
+  const detach = source.bindEditor(former)
+  former.setDocument(doc(changed))
+  former.emit('transaction:committed', { changes: [{ kind: 'block.update', id: 'h', before, after: changed }] })
+
+  assert.deepEqual(source.getHeadings().map(item => item.text), ['Shared label', 'Current editor'])
+  const latest = heading('h', 'Current edit')
+  current.setDocument(doc(latest, heading('next', 'Current editor')))
+  current.emit('transaction:committed', { changes: [{ kind: 'block.update', id: 'h', before, after: latest }] })
+  assert.deepEqual(source.getHeadings().map(item => item.text), ['Current edit', 'Current editor'])
+  source.destroy()
+})
+
 
 test('a prepared TOC snapshot cannot overwrite a more recently published document', () => {
   const source = createTocSource({ document: doc(heading('h', 'Original')) })
