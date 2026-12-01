@@ -144,12 +144,16 @@ test('navigation inside editor scrolls only its own target and cleans click hand
   })
   const editorRoot = document.createElement('div'); editorRoot.className = 'oe-editor'
   const heading = document.createElement('h2'); heading.dataset.blockType = 'heading'; heading.dataset.blockId = 'h2'
-  editorRoot.append(instance.element, heading)
+  const nestedEditor = document.createElement('div'); nestedEditor.className = 'oe-editor'
+  const nestedHeading = document.createElement('h2'); nestedHeading.dataset.blockType = 'heading'; nestedHeading.dataset.blockId = 'h2'
+  nestedEditor.append(nestedHeading)
+  editorRoot.append(nestedEditor, instance.element, heading)
   const link = instance.element.children[1].children[0].children[0]
   let prevented = false
   instance.element.emit('click', { target: { closest() { return link } }, preventDefault() { prevented = true } })
   assert.equal(prevented, true)
   assert.equal(heading.scrolled, true)
+  assert.equal(nestedHeading.scrolled, undefined)
   instance.destroy()
   assert.equal(instance.element.events.get('click').size, 0)
   source.destroy()
@@ -166,6 +170,36 @@ test('a rejected output render must not publish headings from the failed documen
   assert.deepEqual(source.getHeadings().map(item => item.text), ['Start', 'Child'])
   source.destroy()
 })
+
+for (const [label, blocks] of [
+  ['a replacement heading', [{ id: 'next', type: 'heading', dataVersion: 2, data: { text: 'Next', level: 2 } }]],
+  ['an empty document', []],
+]) {
+  test(`invalid TOC anchor prefix leaves the prior output intact for ${label}`, () => {
+    const source = createTocSource({ document: documentData })
+    const root = document.createElement('div')
+    const previousHeading = document.createElement('h2')
+    root.append(previousHeading)
+    const renderer = {
+      renderTo(data, target) {
+        target.replaceChildren(...data.blocks.map(block => {
+          const element = document.createElement('h2')
+          element.dataset.blockType = 'heading'
+          element.dataset.blockId = block.id
+          return element
+        }))
+      },
+    }
+
+    assert.throws(() => renderTocDocument(renderer, { version: '2.0.0', blocks }, root, {
+      source, anchorPrefix: 'invalid prefix',
+    }), /anchor prefix/)
+    assert.equal(root.children.length, 1)
+    assert.equal(root.children[0], previousHeading)
+    assert.deepEqual(source.getHeadings().map(item => item.text), ['Start', 'Child'])
+    source.destroy()
+  })
+}
 
 test('aborting during TOC registration immediately releases the source subscription', () => {
   const controller = new AbortController()

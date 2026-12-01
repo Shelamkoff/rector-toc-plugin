@@ -163,6 +163,17 @@ try {
   assert(rejected, 'malformed document is rejected')
   equal(labels(articleNode.querySelector('nav.rector-toc')), ['Replacement', 'Subheading'],
     'rejected render retains last accepted TOC')
+  const stableHeading = articleNode.querySelector('[data-block-id="new"]')
+  let rejectedPrefix = false
+  try {
+    renderTocDocument(renderer, documentData(heading('last', 'Last title'), tocBlock), articleNode,
+      { source: renderedSource, anchorPrefix: 'invalid prefix' })
+  } catch (error) { rejectedPrefix = error instanceof TypeError && /anchor prefix/.test(error.message) }
+  assert(rejectedPrefix, 'renderTocDocument rejects an invalid anchor prefix')
+  assert(articleNode.contains(stableHeading) && stableHeading.id === tocAnchorId('new'),
+    'invalid anchor options leave the previously published heading and its fragment in place')
+  equal(renderedSource.getHeadings().map(item => item.text), ['Replacement', 'Subheading'],
+    'invalid anchor options leave the source snapshot in place')
   renderTocDocument(renderer, documentData(heading('last', 'Last title'), tocBlock), articleNode,
     { source: renderedSource })
   equal(labels(articleNode.querySelector('nav.rector-toc')), ['Last title'],
@@ -223,6 +234,19 @@ try {
     'the second TOC updates independently')
   equal(labels(editorNode.querySelector('nav.rector-toc')), ['Replacement', 'Subheading'],
     'changes to another editor do not affect the original TOC')
+  // An embedded independent editor may legitimately reuse a block ID.
+  const outerHeading = editorNode.querySelector('[data-block-id="new"]')
+  const outerLink = editorNode.querySelector('nav.rector-toc a[data-toc-target="new"]')
+  styledEditor.render(documentData(heading('new', 'Nested editor'), tocBlock))
+  outerHeading.closest('.oe-editor').prepend(styleHolder)
+  const innerHeading = styleHolder.querySelector('[data-block-id="new"]')
+  const innerLink = styleHolder.querySelector('nav.rector-toc a[data-toc-target="new"]')
+  const scrollTargets = []
+  outerHeading.scrollIntoView = () => scrollTargets.push('outer')
+  innerHeading.scrollIntoView = () => scrollTargets.push('inner')
+  outerLink.click()
+  innerLink.click()
+  equal(scrollTargets, ['outer', 'inner'], 'each nested editor uses its own heading for a shared block ID')
   styledEditor.destroy()
   assert(tocStyles().length === 0, 'final editor release removes its TOC CSS link')
   styledSource.destroy()

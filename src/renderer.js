@@ -60,6 +60,7 @@ export function renderTocDocument(renderer, documentData, container, { source, a
   if (!source || typeof source.setDocument !== 'function') {
     throw new TypeError('renderTocDocument requires a writable TOC source')
   }
+  if (anchorPrefix !== undefined) tocAnchorId('probe', anchorPrefix)
   // The source can precompute its fallible read-only projection before the
   // renderer changes any DOM. Only publish after Rector accepts the document.
   const commit = source.prepareDocument?.(documentData)

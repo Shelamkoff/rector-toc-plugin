@@ -1,10 +1,13 @@
 import { buildTocTree, normalizeTocData, tocAnchorId } from './model.js'
 
 function findHeadingInScope(nav, id) {
-  const scope = nav.closest?.('.oe-editor') ?? nav.parentElement
+  const editor = nav.closest?.('.oe-editor')
+  const scope = editor ?? nav.parentElement
   if (!scope?.querySelectorAll) return null
   for (const element of scope.querySelectorAll('[data-block-type="heading"][data-block-id]')) {
-    if (element.dataset.blockId === id) return element
+    if (element.dataset.blockId === id && (!editor || element.closest('.oe-editor') === editor)) {
+      return element
+    }
   }
   return null
 }
