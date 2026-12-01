@@ -43,11 +43,12 @@ export function createInlineTextResolver(inlinePlugins) {
       dataVersion: widget.dataVersion,
       data: structuredClone(widget.data),
     }])
-    if (!decoded || decoded.dataVersion !== record.version
-      || !decoded.data || typeof decoded.data !== 'object' || Array.isArray(decoded.data)) {
+    const data = decoded?.data
+    if (decoded?.dataVersion !== record.version
+      || !data || typeof data !== 'object' || Array.isArray(data)) {
       throw new TypeError('Inline schema returned an invalid payload for ' + widget.type)
     }
-    const result = Reflect.apply(record.toText, record.definition, [freeze(decoded.data)])
+    const result = Reflect.apply(record.toText, record.definition, [freeze(structuredClone(data))])
     if (typeof result !== 'string') throw new TypeError('Inline toText must return a string for ' + widget.type)
     return result
   }

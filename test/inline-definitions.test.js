@@ -107,3 +107,19 @@ test('TOC passes a frozen, detached decoded payload to inline toText', () => {
   assert.equal(collectTocHeadings(doc, { inlinePlugins })[0].text, '@Ada')
   assert.equal(payload.nested.value, 'original')
 })
+
+test('TOC does not freeze canonical data cached by the inline decoder', () => {
+  const cached = { label: { name: 'Ada' } }
+  const definition = inlineDefinition('cached', data => {
+    assert.ok(Object.isFrozen(data) && Object.isFrozen(data.label))
+    return data.label.name
+  })
+  definition.schema.decode = () => ({ dataVersion: 1, data: cached })
+  const input = heading('{{cached}}', { cached: { type: 'cached', dataVersion: 1, data: {} } })
+  const options = { inlinePlugins: [definition] }
+
+  assert.equal(collectTocHeadings(input, options)[0].text, 'Ada')
+  assert.ok(!Object.isFrozen(cached) && !Object.isFrozen(cached.label))
+  cached.label.name = 'Grace'
+  assert.equal(collectTocHeadings(input, options)[0].text, 'Grace')
+})

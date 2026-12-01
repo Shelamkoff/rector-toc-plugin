@@ -139,6 +139,16 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
     const focusedId = active && nav.contains(active)
       ? active.closest?.('a[data-toc-target]')?.dataset.tocTarget
       : null
+    let restoredByHost = false
+    const watchFocus = event => {
+      const { target } = event
+      if (target !== active && target !== document.body && target !== document.documentElement) {
+        restoredByHost = true
+      }
+    }
+    // A host can focus another control and deliberately blur it before the
+    // replacement finishes. A neutral activeElement alone misses that transfer.
+    if (focusedId) document.addEventListener('focusin', watchFocus, true)
     rendering = true
     try {
       // Replacing a focused node can synchronously publish a new source from
@@ -151,9 +161,10 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
     } finally {
       rendering = false
       pending = null
+      if (focusedId) document.removeEventListener('focusin', watchFocus, true)
     }
     const currentFocus = activeElement()
-    if (!destroyed && focusedId
+    if (!destroyed && focusedId && !restoredByHost
       && (!currentFocus || currentFocus === document.body || currentFocus === document.documentElement)) {
       const target = renderedLinks.get(focusedId) ?? nav
       target.focus({ preventScroll: true })

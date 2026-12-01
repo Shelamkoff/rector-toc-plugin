@@ -90,7 +90,7 @@ function checkNestedArticleNavigation(equal) {
   }
 }
 
-function checkHostFocus(equal) {
+function checkHostFocus(equal, transient = false) {
   const source = createTocSource()
   const renderer = articleRenderer(source)
   const article = document.body.appendChild(document.createElement('article'))
@@ -101,12 +101,18 @@ function checkHostFocus(equal) {
     const link = article.querySelector('nav a')
     link.focus()
     equal(document.activeElement === link, true, 'the renderer TOC link initially owns focus')
-    let blurred = false
-    link.addEventListener('blur', () => { blurred = true; input.focus() }, { once: true })
+    let acquiredFocus = false
+    link.addEventListener('blur', () => {
+      input.focus()
+      acquiredFocus = document.activeElement === input
+      if (transient) input.blur()
+    }, { once: true })
 
     source.setDocument(doc(firstHeading, heading('another', 'Another title')))
-    equal(blurred, true, 'rebuilding the TOC removes the focused link')
-    equal(document.activeElement === input, true, 'the application focus owner survives the TOC update')
+    equal(acquiredFocus, true, 'removing the old link dispatches blur and lets the application focus an input')
+    equal(document.activeElement === (transient ? document.body : input), true, transient
+      ? 'the TOC respects an application focus transfer followed by a deliberate blur'
+      : 'the application focus owner survives the TOC update')
   } finally {
     renderer.destroy()
     source.destroy()
@@ -155,5 +161,6 @@ export function checkTocStability(equal) {
   checkReentrantRender(equal)
   checkNestedArticleNavigation(equal)
   checkHostFocus(equal)
+  checkHostFocus(equal, true)
   checkReentrantViewUpdate(equal)
 }
