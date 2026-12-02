@@ -136,11 +136,17 @@ article its own prefix starting with an ASCII letter and containing only
 ASCII letters, digits and hyphens. Anchors are stable when a heading's text
 changes. Nested articles keep their own anchors.
 
-Editor links scroll within their editor. Published links use native fragments
-in the document tree and local scrolling inside a shadow root. For custom
-navigation, pass `navigate(blockId, { event, nav })` to the plugin or renderer.
-Return `false` to let the browser follow the link normally. The `css` option
-accepts an additional stylesheet URL.
+Ordinary pointer and keyboard activation scrolls smoothly to the heading. The
+TOC respects the system's reduced-motion preference. Editor links and links
+inside a shadow root scroll locally and keep the current URL. Published links
+in the document tree follow the native fragment after scrolling, so the browser
+handles the URL and Back and Forward. Where `scrollend` is unavailable, published
+links use the browser's regular fragment navigation. Modified clicks use the
+browser's usual link actions.
+
+For custom navigation, pass `navigate(blockId, { event, nav })` to the plugin or
+renderer. Return `false` to let the browser follow the link normally. The `css`
+option accepts an additional stylesheet URL.
 
 The renderer uses browser DOM. A server application can use
 `collectTocHeadings()`, `buildTocTree()` and `tocAnchorId()` to produce its own

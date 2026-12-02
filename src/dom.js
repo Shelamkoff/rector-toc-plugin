@@ -1,6 +1,7 @@
 import { buildTocTree, normalizeTocData, tocAnchorId } from './model.js'
 
 const HEADING_ROOTS = '[data-block-type="heading"][data-block-id]'
+const fragmentRequests = new WeakMap()
 
 function belongsToDocumentScope(heading, scope) {
   const parentBlock = heading.parentElement?.closest?.('[data-block-type][data-block-id]')
@@ -20,6 +21,37 @@ function findHeadingInScope(nav, id) {
   return null
 }
 
+function scrollOffsets(heading) {
+  const offsets = []
+  for (let element = heading.parentElement; element; element = element.parentElement) {
+    if (element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth) {
+      offsets.push({ element, top: element.scrollTop, left: element.scrollLeft })
+    }
+  }
+  return offsets
+}
+
+function watchScrolling(window, offsets, finish) {
+  const { document } = window
+  const tracked = new Set(offsets.map(({ element }) => element === document.scrollingElement ? document : element))
+  const moving = new Set()
+  const scroll = event => {
+    if (tracked.has(event.target)) moving.add(event.target)
+  }
+  const scrollEnd = event => {
+    if (moving.delete(event.target) && moving.size === 0) finish()
+  }
+  document.addEventListener('scroll', scroll, true)
+  document.addEventListener('scrollend', scrollEnd, true)
+  // An already visible or clamped target can require no motion at all.
+  const timer = window.setTimeout(() => { if (moving.size === 0) finish() }, 100)
+  return () => {
+    window.clearTimeout(timer)
+    document.removeEventListener('scroll', scroll, true)
+    document.removeEventListener('scrollend', scrollEnd, true)
+  }
+}
+
 export function createTocView(document, { anchorPrefix, navigate } = {}) {
   const nav = document.createElement('nav')
   nav.className = 'rector-toc'
@@ -27,6 +59,8 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
   // its links remain in the regular keyboard navigation order.
   nav.tabIndex = -1
   nav.contentEditable = 'false'
+  let destroyed = false
+  let cancelFragmentScroll = null
   const handleClick = event => {
     const target = event.target?.closest?.('a[data-toc-target]')
     if (!target || !nav.contains(target)) return
@@ -36,23 +70,68 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
       if (handled !== false) event.preventDefault()
       return
     }
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const ownerDocument = target.ownerDocument
+    const targetContext = target.target || ownerDocument.querySelector?.('base[target]')?.target
+    if (target.hasAttribute('download') || (targetContext && targetContext.toLowerCase() !== '_self')) return
+    fragmentRequests.get(ownerDocument)?.()
     // The editor owns heading wrappers, which intentionally lack HTML IDs.
     // The standalone renderer can add permanent fragment IDs separately.
     const heading = findHeadingInScope(nav, blockId)
-    if (heading && (heading.id !== tocAnchorId(blockId, anchorPrefix)
-      || (heading.getRootNode && heading.getRootNode() !== heading.ownerDocument))) {
+    if (!heading) return
+    const fragment = '#' + tocAnchorId(blockId, anchorPrefix)
+    const window = ownerDocument.defaultView
+    const reducedMotion = window?.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if ('#' + heading.id !== fragment || heading.getRootNode?.() !== ownerDocument) {
       // Browser fragments only address the document tree. A shadow root
       // needs the same scoped scroll as an editor without fragment IDs.
       event.preventDefault()
-      heading.scrollIntoView?.({ block: 'start' })
+      heading.scrollIntoView?.({
+        block: 'start',
+        behavior: event.isTrusted ? (reducedMotion ? 'instant' : 'smooth') : 'auto',
+      })
+      return
     }
+
+    if (!event.isTrusted || reducedMotion || !window || !('onscrollend' in ownerDocument)
+      || typeof heading.scrollIntoView !== 'function' || target.getAttribute('href') !== fragment) return
+    const address = window.location
+    const previousUrl = address.href
+    if (target.href.split('#')[0] !== previousUrl.split('#')[0]) return
+
+    const offsets = scrollOffsets(heading)
+    const stopWatching = watchScrolling(window, offsets, () => {
+      cancel()
+      if (destroyed || address.href !== previousUrl
+        || !target.isConnected || target.ownerDocument !== ownerDocument || !nav.contains(target)
+        || target.getAttribute('href') !== fragment || '#' + heading.id !== fragment
+        || heading.getRootNode() !== ownerDocument || findHeadingInScope(nav, blockId) !== heading) return
+      if (address.hash === target.hash) return
+      // Native navigation records the click's original position for Back,
+      // then moves to the heading and publishes the real fragment in this turn.
+      for (const { element, top, left } of offsets) {
+        if (element.scrollTop !== top || element.scrollLeft !== left) {
+          element.scrollTo({ top, left, behavior: 'instant' })
+        }
+      }
+      address.hash = target.hash
+      heading.scrollIntoView({ block: 'start', behavior: 'instant' })
+    })
+    const cancel = () => {
+      stopWatching()
+      if (fragmentRequests.get(ownerDocument) === cancel) fragmentRequests.delete(ownerDocument)
+      if (cancelFragmentScroll === cancel) cancelFragmentScroll = null
+    }
+    cancelFragmentScroll = cancel
+    fragmentRequests.set(ownerDocument, cancel)
+    event.preventDefault()
+    heading.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
   nav.addEventListener('click', handleClick)
 
   let previousLayout = null
   let previousVisible = []
   let renderedLinks = new Map()
-  let destroyed = false
   let rendering = false
   let pending = null
 
@@ -177,6 +256,7 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
     destroy() {
       if (destroyed) return
       destroyed = true
+      cancelFragmentScroll?.()
       nav.removeEventListener('click', handleClick)
       renderedLinks.clear()
       previousVisible = []

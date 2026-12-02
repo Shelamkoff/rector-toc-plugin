@@ -72,6 +72,24 @@ async function connect(url) {
   return { send, close: () => socket.close() }
 }
 
+async function dispatchInput(cdp, input) {
+  if (input.motion) {
+    await cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: input.motion }],
+    })
+  } else if (input.key === 'Enter') {
+    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+  } else {
+    const { x, y, button = 'left', modifiers = 0 } = input
+    const mouse = { x, y, button, modifiers, clickCount: 1 }
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...mouse })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...mouse })
+  }
+  await cdp.send('Runtime.evaluate', { expression: 'globalThis.finishTocTestInput()' })
+}
+
 const port = await freePort(), debugPort = await freePort()
 const profile = await mkdtemp(join(tmpdir(), 'rector-toc-chrome-'))
 let vite, chrome, cdp
@@ -104,23 +122,28 @@ try {
   // Headless navigation can remain active without window focus. The TOC
   // ownership checks depend on Chromium delivering real focus/blur events.
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  const url = 'http://127.0.0.1:' + port + '/test/browser/integration.html'
-  await cdp.send('Page.navigate', { url })
-  const result = await poll(async () => {
-    if (chrome.child.exitCode !== null) throw new Error('Chrome exited: ' + chrome.output())
-    const response = await cdp.send('Runtime.evaluate', {
-      expression: 'JSON.stringify({url:location.href,status:document.body?.dataset.status,result:document.querySelector("#result")?.textContent})',
-      returnByValue: true,
-    })
-    if (response.exceptionDetails) throw new Error('Browser exception: ' + JSON.stringify(response.exceptionDetails))
-    const value = JSON.parse(response.result?.value ?? 'null')
-    // Fragment navigation is part of the TOC's public behavior. A hash
-    // change stays on the same test page and must not hide a completed test.
-    if (value?.url?.split('#')[0] !== url || !['pass', 'fail'].includes(value.status)) return null
-    return value
-  }, 120000)
-  if (result.status !== 'pass') throw new Error('Real Rector browser integration failed:\n' + result.result)
-  console.log('Real Rector browser integration: ' + result.result)
+  const pages = process.argv.includes('--navigation') ? ['navigation'] : ['integration', 'navigation']
+  const results = []
+  for (const page of pages) {
+    const url = `http://127.0.0.1:${port}/test/browser/${page}.html`
+    await cdp.send('Page.navigate', { url })
+    const result = await poll(async () => {
+      if (chrome.child.exitCode !== null) throw new Error('Chrome exited: ' + chrome.output())
+      const response = await cdp.send('Runtime.evaluate', {
+        expression: 'JSON.stringify({url:location.href,status:document.body?.dataset.status,result:document.querySelector("#result")?.textContent,input:globalThis.tocTestInput})',
+        returnByValue: true,
+      })
+      if (response.exceptionDetails) throw new Error('Browser exception: ' + JSON.stringify(response.exceptionDetails))
+      const value = JSON.parse(response.result?.value ?? 'null')
+      // Fragment navigation stays on the same test page.
+      if (value?.url?.split('#')[0] !== url) return null
+      if (value.input) await dispatchInput(cdp, value.input)
+      return ['pass', 'fail'].includes(value.status) ? value : null
+    }, 120000)
+    if (result.status !== 'pass') throw new Error(`Real Rector browser integration failed (${page}):\n${result.result}`)
+    results.push(...JSON.parse(result.result).results)
+  }
+  console.log('Real Rector browser integration: ' + JSON.stringify({ passed: results.length, results }))
 } finally {
   cdp?.close()
   await stop(chrome)

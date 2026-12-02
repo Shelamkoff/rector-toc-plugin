@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Rector TOC navigation</title>
+<style>
+  #scroller { height: 250px; overflow: auto; overflow-anchor: none; }
+  #spacer { height: 300px; }
+</style>
+<body data-status="running">
+<div id="scroller"><div id="holder"></div><div id="spacer"></div></div>
+<pre id="result"></pre>
+<script type="module">
+import { createEditor } from '../../rector/index.js'
+import { createHeadingPlugin } from '../../rector/plugins/heading/index.js'
+import { EditorRenderer } from '../../rector/renderer/index.js'
+import {
+  createTocPlugin, createTocRenderer, createTocSource, renderTocDocument, tocSchema,
+} from '../../src/index.js'
+
+const results = []
+const scroller = document.querySelector('#scroller')
+const holder = document.querySelector('#holder')
+const result = document.querySelector('#result')
+const headingId = 'docs # résumé'
+const data = {
+  version: '2.0.0',
+  blocks: [
+    { id: 'toc', type: 'toc', ...tocSchema.encode(tocSchema.createDefault()) },
+    { id: headingId, type: 'heading', dataVersion: 2, data: { level: 2, text: 'Far heading' } },
+  ],
+}
+
+function assert(condition, title) {
+  if (!condition) throw new Error(title)
+  results.push(title)
+}
+
+function input(request) {
+  return new Promise(resolve => {
+    globalThis.tocTestInput = request
+    globalThis.finishTocTestInput = () => {
+      globalThis.tocTestInput = null
+      resolve()
+    }
+  })
+}
+
+function click(element, options = {}) {
+  const { x, y, width, height } = element.getBoundingClientRect()
+  return input({ x: x + width / 2, y: y + height / 2, ...options })
+}
+
+async function waitFor(test, condition) {
+  const limit = performance.now() + 3000
+  while (!condition()) {
+    if (performance.now() > limit) throw new Error('Timed out waiting for ' + test)
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  }
+}
+
+async function observeScroll(heading, activate, viewport = scroller) {
+  const position = () => viewport === document ? scrollY : viewport.scrollTop
+  const targetTop = () => heading.getBoundingClientRect().top
+    - (viewport === document ? 0 : viewport.getBoundingClientRect().top)
+  const positions = []
+  const record = () => positions.push(position())
+  viewport.addEventListener('scroll', record)
+  try {
+    const start = position()
+    await activate()
+    await waitFor('the heading to reach the scroll viewport', () => Math.abs(targetTop()) < 2)
+    const end = position()
+    return positions.some(top => top > start + 2 && top < end - 2)
+  } finally { viewport.removeEventListener('scroll', record) }
+}
+
+function mountEditor(source, options = {}) {
+  const editor = createEditor({
+    holder, data, injectStyles: false,
+    plugins: [createHeadingPlugin(), createTocPlugin({ source, ...options })],
+  })
+  source.bindEditor(editor)
+  return editor
+}
+
+function mountOutput(source, holder, options = {}) {
+  const renderer = new EditorRenderer({ blockTypes: ['heading'], injectStyles: false })
+  renderer.registerRenderer(createTocRenderer({ source, ...options }))
+  renderTocDocument(renderer, data, holder, { source, anchorPrefix: options.anchorPrefix })
+  return renderer
+}
+
+function navigation(host = holder) {
+  const heading = host.querySelector('[data-block-type="heading"]')
+  heading.style.marginBlockStart = '1800px'
+  return { heading, link: host.querySelector('nav.rector-toc a') }
+}
+
+const source = createTocSource()
+const published = createTocSource()
+let editor, renderer
+try {
+  await input({ motion: 'no-preference' })
+  editor = mountEditor(source)
+  const { heading, link } = navigation()
+  let trusted = false
+  link.addEventListener('click', event => { trusted = event.isTrusted }, { once: true })
+  const before = location.href
+  const intermediate = await observeScroll(heading, () => click(link))
+  assert(trusted, 'editor TOC activates from trusted pointer input')
+  assert(intermediate, 'editor TOC animates through intermediate scroll positions')
+  assert(location.href === before, 'editor TOC keeps the current document URL')
+
+  editor.destroy()
+  scroller.style.height = 'auto'
+  document.querySelector('#spacer').style.height = '120vh'
+  renderer = mountOutput(published, holder, { anchorPrefix: 'article-' })
+  const { heading: publishedHeading, link: publishedLink } = navigation()
+  history.replaceState({ page: 'before' }, '', location.href)
+  const start = { url: location.href, length: history.length, scroll: scrollY }
+  const nativeHashes = []
+  window.addEventListener('hashchange', event => { if (event.isTrusted) nativeHashes.push(event.newURL) })
+  const publishedIntermediate = await observeScroll(publishedHeading, () => click(publishedLink), document)
+  assert(publishedIntermediate, 'published TOC animates through intermediate scroll positions')
+  await waitFor('the native fragment URL and hashchange', () => nativeHashes.includes(publishedLink.href))
+  assert(publishedLink.getAttribute('href') === '#' + publishedHeading.id && location.hash === publishedLink.hash,
+    'published TOC retains the literal fragment for a non-ASCII heading ID')
+  assert(document.querySelector(':target') === publishedHeading, 'published TOC activates native :target')
+  assert(history.length === start.length + 1, 'published TOC adds one browser history entry')
+  history.back()
+  await waitFor('Back to restore the prior URL and scroll position', () => location.href === start.url && scrollY === start.scroll)
+  assert(history.state?.page === 'before', 'published TOC preserves the prior browser history state')
+  history.forward()
+  await waitFor('Forward to restore the fragment position', () => location.hash === publishedLink.hash
+    && Math.abs(publishedHeading.getBoundingClientRect().top) < 2)
+  assert(document.querySelector(':target') === publishedHeading, 'Forward restores native fragment targeting')
+
+  await input({ motion: 'reduce' })
+  history.replaceState(null, '', start.url)
+  scrollTo({ top: 0, behavior: 'instant' })
+  publishedLink.focus({ preventScroll: true })
+  let keyboard = false
+  publishedLink.addEventListener('click', event => { keyboard = event.isTrusted && event.detail === 0 }, { once: true })
+  const reducedOutput = await observeScroll(publishedHeading, () => input({ key: 'Enter' }), document)
+  assert(keyboard && !reducedOutput && location.hash === publishedLink.hash,
+    'reduced-motion keyboard navigation reaches the published fragment without animation')
+
+  renderer.destroy()
+  history.replaceState(null, '', start.url)
+  scrollTo({ top: 0, behavior: 'instant' })
+  scroller.style.height = '250px'
+  editor = mountEditor(source)
+  const reducedEditor = navigation()
+  assert(!await observeScroll(reducedEditor.heading, () => click(reducedEditor.link)) && location.href === start.url,
+    'reduced-motion editor navigation scrolls locally without animation')
+
+  scroller.scrollTop = 0
+  const modifiedActivations = []
+  const recordActivation = event => {
+    if (event.target === reducedEditor.link) modifiedActivations.push(event.isTrusted && !event.defaultPrevented)
+  }
+  holder.addEventListener('click', recordActivation)
+  holder.addEventListener('auxclick', recordActivation)
+  await click(reducedEditor.link, { modifiers: 2 })
+  await click(reducedEditor.link, { modifiers: 4 })
+  await click(reducedEditor.link, { button: 'middle' })
+  holder.removeEventListener('click', recordActivation)
+  holder.removeEventListener('auxclick', recordActivation)
+  assert(modifiedActivations.length === 3 && modifiedActivations.every(Boolean) && scroller.scrollTop === 0,
+    'Ctrl, Meta and middle activation retain their native link actions')
+  editor.destroy()
+  history.replaceState(null, '', start.url)
+
+  await input({ motion: 'no-preference' })
+  const shadowHost = holder.appendChild(document.createElement('div'))
+  const shadowArticle = shadowHost.attachShadow({ mode: 'open' }).appendChild(document.createElement('article'))
+  renderer = mountOutput(published, shadowArticle, { anchorPrefix: 'shadow-' })
+  const shadow = navigation(shadowArticle)
+  assert(await observeScroll(shadow.heading, () => click(shadow.link)) && location.href === start.url,
+    'trusted shadow document links animate locally and preserve the page URL')
+  renderer.destroy()
+  shadowHost.remove()
+
+  scroller.style.height = 'auto'
+  scrollTo({ top: 0, behavior: 'instant' })
+  const customClicks = []
+  renderer = mountOutput(published, holder, {
+    navigate(id, { event, nav }) {
+      customClicks.push({ id, trusted: event.isTrusted, nav })
+      return customClicks.length === 1
+    },
+  })
+  const custom = navigation()
+  await click(custom.link)
+  assert(customClicks.length === 1 && customClicks[0].id === headingId && customClicks[0].trusted
+    && customClicks[0].nav === custom.link.closest('nav') && scrollY === 0 && location.href === start.url,
+    'custom navigation handles the trusted link with the existing context')
+  assert(!await observeScroll(custom.heading, () => click(custom.link), document)
+    && location.hash === custom.link.hash && customClicks.length === 2,
+    'custom navigation returning false yields to automatic browser fragment navigation')
+  renderer.destroy()
+
+  history.replaceState(null, '', start.url)
+  scrollTo({ top: 0, behavior: 'instant' })
+  const scrollEndProperty = Object.getOwnPropertyDescriptor(Document.prototype, 'onscrollend')
+  delete Document.prototype.onscrollend
+  try {
+    assert(!('onscrollend' in document), 'browser fallback is exercised with scrollend unavailable')
+    renderer = mountOutput(published, holder)
+    const fallback = navigation()
+    assert(!await observeScroll(fallback.heading, () => click(fallback.link), document)
+      && location.hash === fallback.link.hash && document.querySelector(':target') === fallback.heading,
+      'fallback link follows the native browser fragment')
+    renderer.destroy()
+  } finally { Object.defineProperty(Document.prototype, 'onscrollend', scrollEndProperty) }
+
+  history.replaceState(null, '', start.url)
+  scrollTo({ top: 0, behavior: 'instant' })
+  renderer = mountOutput(published, holder)
+  const retired = navigation()
+  await click(retired.link)
+  await waitFor('pending smooth scrolling', () => scrollY > 0 && scrollY < 1500)
+  renderer.destroy()
+  await new Promise(resolve => setTimeout(resolve, 750))
+  assert(location.href === start.url && !retired.link.isConnected,
+    'destroying the renderer during scrolling leaves no stale fragment activation')
+  document.body.dataset.status = 'pass'
+  result.textContent = JSON.stringify({ passed: results.length, results })
+} catch (error) {
+  document.body.dataset.status = 'fail'
+  result.textContent = error.stack || String(error)
+} finally {
+  editor?.destroy()
+  source.destroy()
+  renderer?.destroy()
+  published.destroy()
+}
+</script>
+</body>

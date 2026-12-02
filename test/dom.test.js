@@ -28,6 +28,7 @@ class FakeElement {
   replaceChildren(...children) { this.children.forEach(c => { c.parentElement = null }); this.children = []; this._text = ''; this.append(...children) }
   setAttribute(name, value) { this.attributes.set(name, String(value)) }
   getAttribute(name) { return this.attributes.get(name) ?? null }
+  hasAttribute(name) { return this.attributes.has(name) }
   addEventListener(type, callback) { const group = this.events.get(type) ?? new Set(); group.add(callback); this.events.set(type, group) }
   removeEventListener(type, callback) { this.events.get(type)?.delete(callback) }
   emit(type, event) { for (const callback of this.events.get(type) ?? []) callback(event) }
@@ -174,7 +175,7 @@ test('navigation inside editor scrolls only its own target and cleans click hand
   editorRoot.append(nestedEditor, instance.element, heading)
   const link = instance.element.children[1].children[0].children[0]
   let prevented = false
-  instance.element.emit('click', { target: { closest() { return link } }, preventDefault() { prevented = true } })
+  instance.element.emit('click', { button: 0, target: { closest() { return link } }, preventDefault() { prevented = true } })
   assert.equal(prevented, true)
   assert.equal(heading.scrolled, true)
   assert.equal(nestedHeading.scrolled, undefined)
