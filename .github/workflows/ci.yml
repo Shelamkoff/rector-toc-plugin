@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Shelamkoff/editor
-          ref: refactor/rector-v2-architecture
+          ref: master
           path: rector
       - uses: actions/setup-node@v4
         with:

@@ -101,11 +101,20 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
       return
     }
 
-    if (!event.isTrusted || reducedMotion || !window || !('onscrollend' in ownerDocument)
+    if (!event.isTrusted || !window
       || typeof heading.scrollIntoView !== 'function' || target.getAttribute('href') !== fragment) return
     const address = window.location
     const previousUrl = address.href
     if (target.href.split('#')[0] !== previousUrl.split('#')[0]) return
+
+    if (reducedMotion) {
+      event.preventDefault()
+      if (address.hash !== target.hash) address.hash = target.hash
+      // Native fragment scrolling can inherit smooth scrolling from the host.
+      heading.scrollIntoView({ block: 'start', behavior: 'instant' })
+      return
+    }
+    if (!('onscrollend' in ownerDocument)) return
 
     const offsets = scrollOffsets(heading)
     const stopWatching = watchScrolling(window, offsets, () => {

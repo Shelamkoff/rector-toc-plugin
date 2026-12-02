@@ -139,14 +139,22 @@ try {
   assert(document.querySelector(':target') === publishedHeading, 'Forward restores native fragment targeting')
 
   await input({ motion: 'reduce' })
-  history.replaceState(null, '', start.url)
+  document.documentElement.style.scrollBehavior = 'smooth'
+  history.replaceState({ page: 'before-reduced' }, '', start.url)
   scrollTo({ top: 0, behavior: 'instant' })
+  const reducedHistoryLength = history.length
   publishedLink.focus({ preventScroll: true })
   let keyboard = false
   publishedLink.addEventListener('click', event => { keyboard = event.isTrusted && event.detail === 0 }, { once: true })
   const reducedOutput = await observeScroll(publishedHeading, () => input({ key: 'Enter' }), document)
-  assert(keyboard && !reducedOutput && location.hash === publishedLink.hash,
-    'reduced-motion keyboard navigation reaches the published fragment without animation')
+  assert(keyboard && !reducedOutput, 'reduced-motion keyboard navigation bypasses a host smooth scroll style')
+  assert(location.hash === publishedLink.hash && document.querySelector(':target') === publishedHeading
+    && history.length === reducedHistoryLength + 1,
+    'reduced-motion keyboard navigation keeps native fragment targeting and creates one history entry')
+  history.back()
+  await waitFor('Back to restore the position before reduced-motion navigation', () => location.href === start.url && scrollY === 0)
+  assert(history.state?.page === 'before-reduced', 'reduced-motion navigation leaves the previous history entry intact')
+  document.documentElement.style.scrollBehavior = ''
 
   renderer.destroy()
   history.replaceState(null, '', start.url)
