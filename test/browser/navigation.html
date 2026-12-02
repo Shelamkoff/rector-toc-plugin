@@ -58,7 +58,7 @@ async function waitFor(test, condition) {
   }
 }
 
-async function observeScroll(heading, activate, viewport = scroller) {
+async function observeScroll(heading, activate, viewport = scroller, startPosition) {
   const position = () => viewport === document ? scrollY : viewport.scrollTop
   const targetTop = () => heading.getBoundingClientRect().top
     - (viewport === document ? 0 : viewport.getBoundingClientRect().top)
@@ -66,7 +66,7 @@ async function observeScroll(heading, activate, viewport = scroller) {
   const record = () => positions.push(position())
   viewport.addEventListener('scroll', record)
   try {
-    const start = position()
+    const start = startPosition ?? position()
     await activate()
     await waitFor('the heading to reach the scroll viewport', () => Math.abs(targetTop()) < 2)
     const end = position()
@@ -117,11 +117,14 @@ try {
   renderer = mountOutput(published, holder, { anchorPrefix: 'article-' })
   const { heading: publishedHeading, link: publishedLink } = navigation()
   history.replaceState({ page: 'before' }, '', location.href)
-  const start = { url: location.href, length: history.length, scroll: scrollY }
+  const start = { url: location.href, length: history.length, scroll: 32 }
   const nativeHashes = []
   window.addEventListener('hashchange', event => { if (event.isTrusted) nativeHashes.push(event.newURL) })
-  const publishedIntermediate = await observeScroll(publishedHeading, () => click(publishedLink), document)
-  assert(publishedIntermediate, 'published TOC animates through intermediate scroll positions')
+  // Host code can finish positioning the link during the same user activation.
+  // The pending native scrollend for that jump must not complete the TOC scroll.
+  publishedLink.addEventListener('click', () => scrollTo({ top: start.scroll, behavior: 'instant' }), { once: true })
+  const publishedIntermediate = await observeScroll(publishedHeading, () => click(publishedLink), document, start.scroll)
+  assert(publishedIntermediate, 'published TOC keeps its smooth scroll after host pre-positioning')
   await waitFor('the native fragment URL and hashchange', () => nativeHashes.includes(publishedLink.href))
   assert(publishedLink.getAttribute('href') === '#' + publishedHeading.id && location.hash === publishedLink.hash,
     'published TOC retains the literal fragment for a non-ASCII heading ID')

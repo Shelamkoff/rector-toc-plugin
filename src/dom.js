@@ -33,10 +33,18 @@ function scrollOffsets(heading) {
 
 function watchScrolling(window, offsets, finish) {
   const { document } = window
-  const tracked = new Set(offsets.map(({ element }) => element === document.scrollingElement ? document : element))
+  const tracked = new Map(offsets.map(offset => [
+    offset.element === document.scrollingElement ? document : offset.element,
+    offset,
+  ]))
   const moving = new Set()
   const scroll = event => {
-    if (tracked.has(event.target)) moving.add(event.target)
+    // The host may have positioned the link just before activation. Its
+    // queued events still see our starting offset and aren't our movement.
+    const offset = tracked.get(event.target)
+    if (offset && (offset.element.scrollTop !== offset.top || offset.element.scrollLeft !== offset.left)) {
+      moving.add(event.target)
+    }
   }
   const scrollEnd = event => {
     if (moving.delete(event.target) && moving.size === 0) finish()
