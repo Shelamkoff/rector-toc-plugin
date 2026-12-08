@@ -415,3 +415,109 @@ test('a rejected initial TOC block data releases its detached navigation listene
   assert.equal(navigation.events.get('click')?.size ?? 0, 0,
     'invalid initial TOC data must not leak a view event listener')
 })
+
+function pendingFragmentFixture({ throwOnScroll = false } = {}) {
+  const events = new Map()
+  const timers = new Map()
+  let timerId = 0
+  let fragment = ''
+  let fragmentWrites = 0
+  const location = {
+    get href() { return 'https://example.test/article' + fragment },
+    get hash() { return fragment },
+    set hash(value) { fragmentWrites++; fragment = value },
+  }
+  const doc = {
+    createElement(tag) { return new FakeElement(this, tag) },
+    onscrollend: null,
+    addEventListener(type, fn) {
+      const group = events.get(type) ?? new Set()
+      group.add(fn)
+      events.set(type, group)
+    },
+    removeEventListener(type, fn) { events.get(type)?.delete(fn) },
+    defaultView: {
+      location,
+      setTimeout(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id },
+      clearTimeout(id) { timers.delete(id) },
+      matchMedia() { return { matches: false } },
+    },
+  }
+  doc.defaultView.document = doc
+  const source = createTocSource({ document: documentData })
+  const renderer = createTocRenderer({ source, injectStyles: false })
+  const root = doc.createElement('article')
+  root.scrollHeight = 1200
+  root.clientHeight = 200
+  root.scrollWidth = root.clientWidth = 400
+  root.scrollTop = root.scrollLeft = 0
+  root.scrollTo = ({ top, left }) => { root.scrollTop = top; root.scrollLeft = left }
+  doc.scrollingElement = root
+  const nav = renderer.render(documentData.blocks[1], null, { ownerDocument: doc })
+  const heading = doc.createElement('h2')
+  heading.dataset.blockType = 'heading'
+  heading.dataset.blockId = 'h2'
+  heading.getRootNode = () => doc
+  heading.scrollIntoView = ({ behavior }) => {
+    if (behavior === 'smooth' && throwOnScroll) throw new Error('scroll failed')
+    root.scrollTop = behavior === 'smooth' ? 100 : 800
+    if (behavior === 'smooth') {
+      for (const fn of events.get('scroll') ?? []) fn({ target: doc })
+    }
+  }
+  root.append(nav, heading)
+  applyTocAnchors(root)
+  const link = nav.children[1].children[0].children[0]
+  link.isConnected = true
+  link.hash = link.getAttribute('href')
+  link.href = location.href + link.hash
+  const click = () => nav.emit('click', {
+    button: 0, isTrusted: true, target: { closest() { return link } },
+    preventDefault() {},
+  })
+  const timer = delay => [...timers.values()].find(entry => entry.delay === delay)?.fn
+  const destroy = () => { renderer.destroy(nav); source.destroy() }
+  const clean = () => {
+    assert.equal(timers.size, 0)
+    assert.equal(events.get('scroll')?.size ?? 0, 0)
+    assert.equal(events.get('scrollend')?.size ?? 0, 0)
+  }
+  return { click, timer, destroy, clean, location, link, root, writes: () => fragmentWrites }
+}
+
+test('published TOC completes and releases scrolling when scrollend never arrives', () => {
+  const fixture = pendingFragmentFixture()
+  try {
+    fixture.click()
+    fixture.timer(100)()
+    assert.equal(fixture.location.hash, '')
+    const deadline = fixture.timer(2000)
+    assert.ok(deadline, 'incomplete scrolling must have a finite deadline')
+    deadline()
+    fixture.clean()
+    assert.equal(fixture.location.hash, fixture.link.hash)
+    assert.equal(fixture.root.scrollTop, 800)
+    deadline()
+    assert.equal(fixture.writes(), 1, 'a retired timeout cannot publish the fragment twice')
+  } finally { fixture.destroy() }
+})
+
+test('retiring a TOC with unfinished scrolling revokes the deadline callback', () => {
+  const fixture = pendingFragmentFixture()
+  fixture.click()
+  const deadline = fixture.timer(2000)
+  assert.ok(deadline)
+  fixture.destroy()
+  fixture.clean()
+  deadline()
+  assert.equal(fixture.writes(), 0)
+})
+
+test('a failed smooth scroll releases the pending fragment operation', () => {
+  const fixture = pendingFragmentFixture({ throwOnScroll: true })
+  try {
+    assert.throws(fixture.click, /scroll failed/)
+    fixture.clean()
+    assert.equal(fixture.writes(), 0)
+  } finally { fixture.destroy() }
+})

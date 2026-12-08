@@ -38,7 +38,24 @@ function watchScrolling(window, offsets, finish) {
     offset,
   ]))
   const moving = new Set()
+  let active = true
+  let idleTimer
+  let deadlineTimer
+  const stop = () => {
+    if (!active) return
+    active = false
+    window.clearTimeout(idleTimer)
+    window.clearTimeout(deadlineTimer)
+    document.removeEventListener('scroll', scroll, true)
+    document.removeEventListener('scrollend', scrollEnd, true)
+  }
+  const complete = () => {
+    if (!active) return
+    stop()
+    finish()
+  }
   const scroll = event => {
+    if (!active) return
     // The host may have positioned the link just before activation. Its
     // queued events still see our starting offset and aren't our movement.
     const offset = tracked.get(event.target)
@@ -47,17 +64,17 @@ function watchScrolling(window, offsets, finish) {
     }
   }
   const scrollEnd = event => {
-    if (moving.delete(event.target) && moving.size === 0) finish()
+    if (active && moving.delete(event.target) && moving.size === 0) complete()
   }
   document.addEventListener('scroll', scroll, true)
   document.addEventListener('scrollend', scrollEnd, true)
   // An already visible or clamped target can require no motion at all.
-  const timer = window.setTimeout(() => { if (moving.size === 0) finish() }, 100)
-  return () => {
-    window.clearTimeout(timer)
-    document.removeEventListener('scroll', scroll, true)
-    document.removeEventListener('scrollend', scrollEnd, true)
-  }
+  idleTimer = window.setTimeout(() => { if (moving.size === 0) complete() }, 100)
+  // Interrupted scrolling or a missing scrollend must not keep the document
+  // listeners and pending fragment indefinitely. Finish through the same
+  // ownership checks as a normal scrollend, at most once.
+  deadlineTimer = window.setTimeout(complete, 2000)
+  return stop
 }
 
 export function createTocView(document, { anchorPrefix, navigate } = {}) {
@@ -142,7 +159,12 @@ export function createTocView(document, { anchorPrefix, navigate } = {}) {
     cancelFragmentScroll = cancel
     fragmentRequests.set(ownerDocument, cancel)
     event.preventDefault()
-    heading.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    try {
+      heading.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    } catch (error) {
+      cancel()
+      throw error
+    }
   }
   nav.addEventListener('click', handleClick)
 
