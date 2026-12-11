@@ -1,8 +1,9 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const freePort = () => new Promise((resolve, reject) => {
@@ -16,7 +17,8 @@ const freePort = () => new Promise((resolve, reject) => {
 function findChrome() {
   for (const executable of [process.env.CHROME_BIN, 'google-chrome', 'chromium', 'chromium-browser']) {
     if (!executable) continue
-    try { return execFileSync('which', [executable], { encoding: 'utf8' }).trim() }
+    if (isAbsolute(executable) && existsSync(executable)) return executable
+    try { return execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', [executable], { encoding: 'utf8' }).trim().split(/\r?\n/, 1)[0] }
     catch { continue }
   }
   throw new Error('Chrome or Chromium is required for browser integration')
@@ -91,11 +93,13 @@ async function dispatchInput(cdp, input) {
 }
 
 const port = await freePort(), debugPort = await freePort()
-const profile = await mkdtemp(join(tmpdir(), 'rector-toc-chrome-'))
+const profileParent = await realpath(tmpdir())
+const profile = await mkdtemp(join(profileParent, 'rector-toc-chrome-'))
 let vite, chrome, cdp
 try {
   vite = start(process.execPath, [
-    'rector/node_modules/vite/bin/vite.js', '--host', '127.0.0.1',
+    process.env.RECTOR_VITE_PATH ?? '.deps/editor/node_modules/vite/bin/vite.js',
+    '--config', 'test/browser/vite.config.mjs', '--host', '127.0.0.1',
     '--port', String(port), '--strictPort',
   ])
   await poll(async () => {
@@ -148,5 +152,9 @@ try {
   cdp?.close()
   await stop(chrome)
   await stop(vite)
-  await rm(profile, { recursive: true, force: true })
+  const resolvedProfile = await realpath(profile)
+  if (dirname(resolvedProfile) !== profileParent || !basename(resolvedProfile).startsWith('rector-toc-chrome-')) {
+    throw new Error('Unexpected temporary Chrome profile path')
+  }
+  await rm(resolvedProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 }

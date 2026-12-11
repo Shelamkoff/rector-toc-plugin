@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { createEditor } from '@shelamkoff/rector'
-import { EditorRenderer } from '@shelamkoff/rector/renderer'
+import { createEditor } from '@shelamkoff/rector-core'
+import { EditorRenderer } from '@shelamkoff/rector-renderer'
+import { createTocRenderer, createTocSource as createRenderSource } from '@shelamkoff/rector-renderer-toc'
 import {
-  createTocPlugin, createTocRenderer, createTocSource,
+  createTocPlugin, createTocSource,
   collectTocHeadings, tocAnchorId,
 } from '@shelamkoff/rector-toc-plugin'
 
@@ -17,10 +18,16 @@ const documentData = {
 }
 const source = createTocSource({ document: documentData })
 assert.deepEqual(collectTocHeadings(documentData).map(x => x.text), ['Packed works'])
-const plugin = createTocPlugin({ source, injectStyles: false })
-const renderer = createTocRenderer({ source, injectStyles: false })
+const plugin = createTocPlugin({ source })
+const renderedSource = createRenderSource({ document: documentData })
+const renderer = createTocRenderer({ source: renderedSource })
 assert.equal(plugin.type, renderer.type)
-assert.equal(plugin.schema.currentVersion, renderer.schema.currentVersion)
+assert.equal(plugin.schema, renderer.schema)
+assert.equal(plugin.styles[0], renderer.styles[0])
+assert.equal(typeof renderedSource.bindEditor, 'undefined')
+assert.equal('createTocRenderer' in await import('@shelamkoff/rector-toc-plugin'), false)
+await stat(fileURLToPath(import.meta.resolve('@shelamkoff/rector-renderer-toc/styles.css')))
+renderedSource.destroy()
 await stat(fileURLToPath(import.meta.resolve('@shelamkoff/rector-toc-plugin/styles.css')))
 source.destroy()
 console.log('packed consumer: runtime exports and style path are valid')

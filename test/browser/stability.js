@@ -1,8 +1,10 @@
-import { createEditor } from '../../rector/index.js'
-import { createHeadingPlugin } from '../../rector/plugins/heading/index.js'
-import { createParagraphPlugin } from '../../rector/plugins/paragraph/index.js'
-import { EditorRenderer } from '../../rector/renderer/index.js'
-import { createTocPlugin, createTocRenderer, createTocSource, renderTocDocument, tocAnchorId, tocSchema } from '../../src/index.js'
+import { createEditor } from '@shelamkoff/rector-core'
+import { createHeadingPlugin } from '@shelamkoff/rector-plugin-heading'
+import { createParagraphPlugin } from '@shelamkoff/rector-plugin-paragraph'
+import { EditorRenderer } from '@shelamkoff/rector-renderer'
+import { createHeaderRenderer } from '@shelamkoff/rector-renderer-heading'
+import { createTocPlugin, createTocSource as createEditorSource } from '../../src/index.js'
+import { createTocRenderer, createTocSource, renderTocDocument, tocAnchorId, tocSchema } from '@shelamkoff/rector-renderer-toc'
 
 const heading = (id, text) => ({ id, type: 'heading', dataVersion: 2, data: { level: 2, text } })
 const toc = { id: 'toc', type: 'toc', ...tocSchema.encode(tocSchema.createDefault()) }
@@ -14,7 +16,8 @@ function registerToc(renderer, source, anchorPrefix) {
 }
 
 function articleRenderer(source, anchorPrefix) {
-  const renderer = new EditorRenderer({ injectStyles: false, blockTypes: ['heading'] })
+  const renderer = new EditorRenderer({ injectStyles: false })
+  renderer.registerRenderer(createHeaderRenderer(renderer.getClassPrefix(), {}))
   registerToc(renderer, source, anchorPrefix)
   return renderer
 }
@@ -124,7 +127,7 @@ function checkHostFocus(equal, transient = false) {
 function checkReentrantViewUpdate(equal) {
   const holder = document.body.appendChild(document.createElement('div'))
   const first = heading('first', 'First title')
-  const source = createTocSource({ document: doc(first) })
+  const source = createEditorSource({ document: doc(first) })
   let editor
   try {
     editor = createEditor({

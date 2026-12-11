@@ -10,12 +10,12 @@
 <div id="scroller"><div id="holder"></div><div id="spacer"></div></div>
 <pre id="result"></pre>
 <script type="module">
-import { createEditor } from '../../rector/index.js'
-import { createHeadingPlugin } from '../../rector/plugins/heading/index.js'
-import { EditorRenderer } from '../../rector/renderer/index.js'
-import {
-  createTocPlugin, createTocRenderer, createTocSource, renderTocDocument, tocSchema,
-} from '../../src/index.js'
+import { createEditor } from '@shelamkoff/rector-core'
+import { createHeadingPlugin } from '@shelamkoff/rector-plugin-heading'
+import { EditorRenderer } from '@shelamkoff/rector-renderer'
+import { createHeaderRenderer } from '@shelamkoff/rector-renderer-heading'
+import { createTocPlugin, createTocSource } from '../../src/index.js'
+import { createTocRenderer, createTocSource as createRenderSource, renderTocDocument, tocSchema } from '@shelamkoff/rector-renderer-toc'
 
 const results = []
 const scroller = document.querySelector('#scroller')
@@ -84,7 +84,8 @@ function mountEditor(source, options = {}) {
 }
 
 function mountOutput(source, holder, options = {}) {
-  const renderer = new EditorRenderer({ blockTypes: ['heading'], injectStyles: false })
+  const renderer = new EditorRenderer({ injectStyles: false })
+  renderer.registerRenderer(createHeaderRenderer(renderer.getClassPrefix(), {}))
   renderer.registerRenderer(createTocRenderer({ source, ...options }))
   renderTocDocument(renderer, data, holder, { source, anchorPrefix: options.anchorPrefix })
   return renderer
@@ -97,7 +98,7 @@ function navigation(host = holder) {
 }
 
 const source = createTocSource()
-const published = createTocSource()
+const published = createRenderSource()
 let editor, renderer
 try {
   await input({ motion: 'no-preference' })

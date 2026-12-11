@@ -1,17 +1,20 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { copyFile, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
-const rector = join(root, 'rector')
+const deps = join(root, '.deps')
+const rector = join(deps, 'editor')
+const distribution = join(deps, 'distribution', 'packages')
 const typescript = join(rector, 'node_modules/typescript/bin/tsc')
 const vite = join(rector, 'node_modules/vite/bin/vite.js')
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-const temp = await mkdtemp(join(tmpdir(), 'rector-toc-consumer-'))
+const tempParent = await realpath(tmpdir())
+const temp = await mkdtemp(join(tempParent, 'rector-toc-consumer-'))
 const consumer = join(temp, 'consumer')
 
 async function run(command, args, cwd) {
@@ -27,15 +30,19 @@ async function run(command, args, cwd) {
   }
 }
 async function pack(directory) {
-  const output = await run(npm, ['pack', '--silent', '--pack-destination', temp], directory)
+  const output = await run(npm, ['pack', '--silent', '--ignore-scripts', '--pack-destination', temp], directory)
   const name = output.split(/\r?\n/).at(-1)
   if (!name?.endsWith('.tgz')) throw new Error('npm pack did not return a tarball: ' + output)
   return join(temp, name)
 }
 
 try {
-  const rectorPackage = await pack(rector)
-  const tocPackage = await pack(root)
+  const packages = []
+  for (const directory of [rector, join(rector, 'packages', 'model'),
+    join(distribution, 'renderer'), join(distribution, 'renderer-paragraph'),
+    join(deps, 'renderer-toc'), root]) {
+    packages.push(await pack(directory))
+  }
   await mkdir(consumer)
   await writeFile(join(consumer, 'package.json'), JSON.stringify({
     name: 'rector-toc-packed-consumer',
@@ -43,7 +50,7 @@ try {
     private: true,
     type: 'module',
   }))
-  await run(npm, ['install', '--no-audit', '--no-fund', rectorPackage, tocPackage], consumer)
+  await run(npm, ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', ...packages], consumer)
   await copyFile(join(root, 'test/consumer-check.mjs'), join(consumer, 'check.mjs'))
   await copyFile(join(root, 'test/consumer-check.ts'), join(consumer, 'check.ts'))
   console.log(await run(process.execPath, ['check.mjs'], consumer))
@@ -55,7 +62,8 @@ try {
   console.log('packed consumer: public TypeScript declarations valid')
   await writeFile(join(consumer, 'index.html'), '<script type="module" src="./style-check.mjs"></script>')
   await writeFile(join(consumer, 'style-check.mjs'), `
-    import { createTocPlugin, createTocRenderer, createTocSource } from '@shelamkoff/rector-toc-plugin'
+    import { createTocPlugin, createTocSource } from '@shelamkoff/rector-toc-plugin'
+    import { createTocRenderer } from '@shelamkoff/rector-renderer-toc'
     const source = createTocSource()
     document.body.dataset.tocEditorStyle = createTocPlugin({ source }).styles[0]
     document.body.dataset.tocRendererStyle = createTocRenderer({ source }).styles[0]
@@ -69,5 +77,9 @@ try {
   }
   console.log('packed consumer: Vite emits a separate TOC stylesheet')
 } finally {
-  await rm(temp, { recursive: true, force: true })
+  const checked = await realpath(temp)
+  if (dirname(checked) !== tempParent || !basename(checked).startsWith('rector-toc-consumer-')) {
+    throw new Error('Unexpected temporary consumer path')
+  }
+  await rm(checked, { recursive: true, force: true })
 }

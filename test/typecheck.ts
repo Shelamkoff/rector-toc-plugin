@@ -1,10 +1,13 @@
 import {
-  createTocSource, createTocPlugin, createTocRenderer,
-  tocSchema, collectTocHeadings, renderTocDocument,
+  createTocSource, createTocPlugin,
+  tocSchema, collectTocHeadings,
   type TocData, type TocSource, type TocHeading,
 } from '../src/index.js'
-import type { EditorOutputData, BlockPluginDefinition, InlinePluginDefinition } from '@shelamkoff/rector/types'
-import type { BlockRendererDefinition } from '@shelamkoff/rector/renderer/types'
+import { createTocRenderer, renderTocDocument } from '@shelamkoff/rector-renderer-toc'
+import type { EditorOutputData } from '@shelamkoff/rector-model/types'
+import type { IEditor } from '@shelamkoff/rector-model/core/publicTypes.js'
+import type { BlockPluginDefinition, InlinePluginDefinition } from '@shelamkoff/rector-model/plugin-kit/types'
+import type { BlockRendererDefinition } from '@shelamkoff/rector-model/renderer/runtimeTypes.js'
 
 const source: TocSource = createTocSource()
 const options: TocData = tocSchema.createDefault()
@@ -18,3 +21,5 @@ const sourceWithInlineDefinitions: TocSource = createTocSource({ inlinePlugins: 
 const derived = collectTocHeadings(documentData, { inlinePlugins: inlineDefinitions })
 void [plugin, renderer, headings, saved, sourceWithInlineDefinitions, derived]
 void renderTocDocument
+const bind = (editor: IEditor) => source.bindEditor(editor)
+void bind

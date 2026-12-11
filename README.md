@@ -1,222 +1,40 @@
 # Rector TOC plugin
 
-Automatic, nested and live-updating Table of Contents for [Rector v2](https://github.com/Shelamkoff/editor). Implemented as an external `toc` block plugin with a matching document renderer. Does not modify Rector core, history or the v2 JSON envelope.
+A live table of contents block for Rector. It follows committed edits, including Undo and Redo, and stores the title, heading range and numbering in the Rector document.
 
-## Features
-
-- Builds a nested list of H2–H6 headings, including skipped levels, in document order.
-- Live heading edits, inserts, moves, conversions, deletes and Undo/Redo; TOC updates are presentation-only (no extra history actions).
-- Configurable title, heading range and numbered/bulleted mode, stored as versioned JSON.
-- Anchors use stable block IDs rather than title-derived slugs, so renaming headings preserves links.
-- Canonical inline labels through registered definitions' toText contract, with no per-type branches or HTML injection.
-- Complete HTML5 entity decoding (using the pinned `entities` dependency); literal escaped inline tokens remain literal.
-- Per-editor source lifecycle, cancellable subscriptions, custom navigation and separate renderer.
+[Live demo](https://shelamkoff.github.io/editor/#demo)
 
 ## Install
 
-TOC requires Rector 2 and Node.js `^20.19.0 || >=22.12.0`. Install both packages
-in your application.
-
 ~~~sh
-npm install @shelamkoff/rector@2 @shelamkoff/rector-toc-plugin
+npm install @shelamkoff/rector-core @shelamkoff/rector-plugin-paragraph @shelamkoff/rector-plugin-heading @shelamkoff/rector-toc-plugin
 ~~~
 
-Try heading edits and navigation in the live demo, then use the examples below
-to register TOC in your editor and renderer. [Live demo](https://shelamkoff.github.io/editor/#demo)
+The plugin uses the shared Rector model and the heading and navigation utilities from `@shelamkoff/rector-renderer-toc`.
 
-### Vite styles
-
-With Vite's default development dependency optimizer, let the application
-import both stylesheets. Set `injectStyles: false` on `createEditor()` and
-`new EditorRenderer()`.
+## Register the block
 
 ~~~js
-import '@shelamkoff/rector/styles.css'
-import '@shelamkoff/rector-toc-plugin/styles.css'
-~~~
+import { createEditor } from '@shelamkoff/rector-core'
+import { createParagraphPlugin } from '@shelamkoff/rector-plugin-paragraph'
+import { createHeadingPlugin } from '@shelamkoff/rector-plugin-heading'
+import { createTocSource, createTocPlugin } from '@shelamkoff/rector-toc-plugin'
 
-If you prefer automatic injection in the Vite development server, add
-`@shelamkoff/rector` and `@shelamkoff/rector-toc-plugin` to `optimizeDeps.exclude`.
-Keep `injectStyles` enabled in that mode. With the default Vite production
-build, automatic injection uses an emitted local TOC stylesheet, so it can
-load with a `style-src 'self'` policy. With automatic injection, Rector shares
-the stylesheet while editors or rendered outputs use it and releases it after
-the last owner. Imported styles belong to the application.
-
-## Editor usage
-
-~~~js
-import { createEditor } from '@shelamkoff/rector'
-import { createHeadingPlugin } from '@shelamkoff/rector/plugins/heading'
-import { createParagraphPlugin } from '@shelamkoff/rector/plugins/paragraph'
-import { createMentionPlugin } from '@shelamkoff/rector/inline-plugins/mention'
-import { createColorSwatchPlugin } from '@shelamkoff/rector/inline-plugins/color'
-import { createTocPlugin, createTocSource } from '@shelamkoff/rector-toc-plugin'
-
-// Use one inline definition list in both Rector and the TOC source.
-const inlinePlugins = [createMentionPlugin(), createColorSwatchPlugin()]
-const source = createTocSource({ inlinePlugins })
+const source = createTocSource()
 const editor = createEditor({
   holder: document.querySelector('#editor'),
-  inlinePlugins,
   plugins: [createParagraphPlugin(), createHeadingPlugin(), createTocPlugin({ source })],
 })
 source.bindEditor(editor)
-
-// When the application disposes the editor:
-editor.destroy()
-source.destroy()
+editor.blocks.insert({ type: 'toc' })
 ~~~
 
-Pass the same `inlinePlugins` array to Rector and the TOC source. The source
-uses each registered definition's versioned schema and `toText(data)` to read
-the canonical label, including Mention's trigger, without mounting widgets.
-Unknown types remain literal tokens. Use `inlineToText(widget, block)` as a
-fallback for a definition without `toText`, or `textFromBlock(block)` to supply
-the entire heading label.
+Use one source per editor. Pass the same `inlinePlugins` list to the source and editor when headings contain inline widgets. Destroy the editor and source when removing the view.
 
-Use one source per live editor. `bindEditor(editor)` starts observing commits,
-publishes the initial heading snapshot and returns an unbind function. Manual
-unbind stops following the editor and retains the last snapshot on the source.
-`editor.destroy()` also unbinds the source and disposes the mounted TOC
-instances. Dispose of the previous views before binding a retained source to
-another editor. Call `source.destroy()` when the application has finished with
-it. This releases its remaining subscriptions and ends its lifetime.
+If a bundler manages your styles, set `injectStyles: false` and import `@shelamkoff/rector-core/styles.css`, the styles of your block plugins and `@shelamkoff/rector-toc-plugin/styles.css`.
 
-Use Rector's block insertion menu or `editor.blocks.insert({ type: 'toc' })`.
-The settings panel edits the title, heading range and list numbering. A new
-source starts empty unless you supply an initial `document`. Binding lets it
-follow the editor through public APIs.
+## Render saved documents
 
-## Document rendering
+Use the [separate TOC renderer](https://github.com/Shelamkoff/rector-renderer-toc) for `createTocRenderer()`, `renderTocDocument()` and `applyTocAnchors()`. Update their import paths when moving from 0.1.x.
 
-Use the snapshot from `editor.save()` as `savedDocument` and pass the same
-`inlinePlugins` definition list used by the editor. Rector's default renderer
-set includes built-in blocks such as Heading and Paragraph. Register the TOC
-renderer and any other custom block renderers used by your document.
-
-~~~js
-import { EditorRenderer } from '@shelamkoff/rector/renderer'
-import {
-  createTocSource, createTocRenderer, renderTocDocument,
-} from '@shelamkoff/rector-toc-plugin'
-
-const publicationSource = createTocSource({ inlinePlugins })
-const renderer = new EditorRenderer()
-const anchorPrefix = 'article-'
-renderer.registerRenderer(createTocRenderer({ source: publicationSource, anchorPrefix }))
-renderTocDocument(renderer, savedDocument, document.querySelector('#article'), {
-  source: publicationSource,
-  anchorPrefix,
-})
-// For a new document: call renderTocDocument again. Stable renderer block IDs
-// are reused while the live TOC source updates its presentation separately.
-
-// On disposal:
-renderer.destroy()
-publicationSource.destroy()
-~~~
-
-Use a separate source for each independently rendered document. The source
-uses the inline definitions to extract TOC labels. To display the widgets in the
-published body, provide the corresponding `inlineRenderers` with matching
-schemas to `EditorRenderer`.
-
-`renderTocDocument()` prepares the heading snapshot, asks Rector to mount the
-document, assigns the heading IDs in that output, then publishes the snapshot.
-This lets subscribers observe the anchors as soon as the new headings arrive.
-`renderer.destroy()` releases the output's TOC subscriptions and styles.
-Dispose of the source separately when it is no longer needed.
-
-If you call `renderer.render()` or `renderer.renderTo()` directly, use
-`applyTocAnchors(container, { anchorPrefix })` on the returned or mounted output
-and keep the source's document in sync with that output. Use the same
-`anchorPrefix` for the renderer and anchor helper. Give each independent
-article its own prefix starting with an ASCII letter and containing only
-ASCII letters, digits and hyphens. Anchors are stable when a heading's text
-changes. Nested articles keep their own anchors.
-
-Ordinary pointer and keyboard activation scrolls smoothly to the heading. The
-TOC respects the system's reduced-motion preference. Editor links and links
-inside a shadow root scroll locally and keep the current URL. Published links
-in the document tree follow the native fragment after scrolling, so the browser
-handles the URL and Back and Forward. Where `scrollend` is unavailable, published
-links use the browser's regular fragment navigation. Modified clicks use the
-browser's usual link actions.
-
-For custom navigation, pass `navigate(blockId, { event, nav })` to the plugin or
-renderer. Return `false` to let the browser follow the link normally. The `css`
-option accepts an additional stylesheet URL.
-
-The renderer uses browser DOM. A server application can use
-`collectTocHeadings()`, `buildTocTree()` and `tocAnchorId()` to produce its own
-markup.
-
-## Canonical JSON
-
-~~~json
-{
-  "id": "toc-1",
-  "type": "toc",
-  "dataVersion": 1,
-  "data": {
-    "title": "Contents",
-    "minLevel": 2,
-    "maxLevel": 4,
-    "numbered": false
-  }
-}
-~~~
-
-Entries are *derived* from `heading` blocks. Only appearance options are persisted; heading IDs, titles and levels are not duplicated into TOC block data. An empty title hides the visual title. H1 is intentionally excluded because Rector's native Heading supports H2–H6.
-
-## Runtime/source contract
-
-Use `getHeadings()` for the current immutable snapshot. `subscribe(listener)`
-returns an unsubscribe function and delivers changes after registration. Read
-the current snapshot separately if you need it at registration time. Subscriber
-exceptions and rejected promises go to `onError` when provided. Other
-subscribers continue receiving the update.
-
-An editor binding follows heading and document-order changes through `save()`
-and the public `transaction:committed` and `editor:destroyed` events. A single
-heading update can use the committed block change directly. Structural changes
-read a new document snapshot.
-
-`setDocument(data)` projects and publishes a document synchronously.
-`prepareDocument(data)` validates the projection and returns a one-use commit
-for publishing after a successful mount. A failed extraction throws before
-publishing, and a newer accepted document supersedes an uncommitted snapshot.
-The `renderTocDocument()` helper uses this preparation when the source provides
-it. With a custom source that provides only `setDocument()`, the helper calls
-it after mounting and anchoring the output.
-
-For custom heading types, provide a source with `getHeadings()` and
-`subscribe()`. Each mounted TOC owns its subscription until disposal.
-
-If a custom source or navigation callback executes network operations, the application owns authorization, request cancellation and error handling. This plugin never fetches URLs, writes user-supplied HTML or creates new document transactions for heading updates.
-
-## Development
-
-Install the pinned HTML5 decoder before running tests in a source checkout. The
-Rector v2 peer dependency is provided separately by the host application.
-
-~~~sh
-npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps
-npm run check
-~~~
-
-For integration checks, place the Rector checkout in `rector/` inside this
-repository and install Chrome or Chromium. Run the same type, browser and packed
-consumer checks used by CI.
-
-~~~sh
-npm ci --prefix rector
-node rector/node_modules/typescript/bin/tsc -p tsconfig.integration.json
-node test/browser/run.mjs
-node test/package-consumer.mjs
-~~~
-
-The verified pair passed 56 TOC tests on each of Node 20, 22 and 24, 76 real
-Chromium checks, strict types and installation of both npm archives. The packed
-consumer also passed the three Vite styles modes above. [Final CI run](https://github.com/Shelamkoff/editor/actions/runs/46724298092/attempts/2)
+[MIT license](LICENSE)

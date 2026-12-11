@@ -4,16 +4,15 @@
 <body data-status="running">
 <div id="editor"></div><div id="article"></div><pre id="result"></pre>
 <script type="module">
-import { createEditor } from '../../rector/index.js'
-import { createParagraphPlugin } from '../../rector/plugins/paragraph/index.js'
-import { createHeadingPlugin } from '../../rector/plugins/heading/index.js'
-import { createMentionPlugin } from '../../rector/inline-plugins/mention/index.js'
-import { EditorRenderer } from '../../rector/renderer/index.js'
+import { createEditor } from '@shelamkoff/rector-core'
+import { createParagraphPlugin } from '@shelamkoff/rector-plugin-paragraph'
+import { createHeadingPlugin } from '@shelamkoff/rector-plugin-heading'
+import { createMentionPlugin } from '@shelamkoff/rector-plugin-mention'
+import { EditorRenderer } from '@shelamkoff/rector-renderer'
+import { createHeaderRenderer } from '@shelamkoff/rector-renderer-heading'
 import { checkTocStability } from './stability.js'
-import {
-  createTocPlugin, createTocSource, createTocRenderer,
-  renderTocDocument, tocAnchorId, htmlToText, collectTocHeadings,
-} from '../../src/index.js'
+import { createTocPlugin, createTocSource } from '../../src/index.js'
+import { createTocSource as createRenderSource, createTocRenderer, renderTocDocument, tocAnchorId, htmlToText, collectTocHeadings } from '@shelamkoff/rector-renderer-toc'
 
 const results = []
 const fail = (message) => { throw new Error(message) }
@@ -137,8 +136,9 @@ try {
     'whole-document replacement updates TOC')
   assert(editor.save().blocks.some(block => block.type === 'toc'), 'TOC JSON survives save')
 
-  renderedSource = createTocSource()
-  renderer = new EditorRenderer({ injectStyles: false, blockTypes: ['heading'] })
+  renderedSource = createRenderSource()
+  renderer = new EditorRenderer({ injectStyles: false })
+  renderer.registerRenderer(createHeaderRenderer(renderer.getClassPrefix(), {}))
   renderer.registerRenderer(createTocRenderer({ source: renderedSource, injectStyles: false }))
   const saved = editor.save()
   renderTocDocument(renderer, saved, articleNode, { source: renderedSource })

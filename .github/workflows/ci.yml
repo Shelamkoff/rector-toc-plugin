@@ -2,40 +2,83 @@ name: CI
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [20, 22, 24]
+        node: ['20.19.0', '22', '24']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Shelamkoff/rector-renderer-toc
+          ref: main
+          path: .deps/renderer-toc
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: ${{ matrix.node }}
-      - run: npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps
+      - run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links ./.deps/renderer-toc
       - run: npm test
-      - run: npm pack --dry-run
+      - run: npm pack --dry-run --ignore-scripts
 
   rector-integration:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Shelamkoff/rector-renderer-toc
+          ref: main
+          path: .deps/renderer-toc
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Shelamkoff/editor
           ref: master
-          path: rector
-      - uses: actions/setup-node@v4
+          path: .deps/editor
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          node-version: 22
-      - name: Install Rector v2 dependencies
-        run: npm ci --prefix rector
-      - name: Install TOC dependencies
-        run: npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps
-      - name: Check declarations against Rector v2 contracts
-        run: node rector/node_modules/typescript/bin/tsc -p tsconfig.integration.json
-      - name: Verify with real Rector v2 in Chromium
+          repository: Shelamkoff/rector-distribution
+          ref: main
+          path: .deps/distribution
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Build Rector Core and the document model
+        working-directory: .deps/editor
+        run: |
+          npm ci --ignore-scripts
+          node scripts/build-package.mjs
+      - name: Build the renderer engine and fixture extensions
+        working-directory: .deps/distribution
+        run: |
+          npm ci --ignore-scripts
+          node scripts/build-package.mjs
+      - name: Install local Rector packages
+        run: >-
+          npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links
+          ./.deps/editor ./.deps/editor/packages/model ./.deps/renderer-toc
+          ./.deps/distribution/packages/renderer
+          ./.deps/distribution/packages/renderer-paragraph
+          ./.deps/distribution/packages/renderer-heading
+          ./.deps/distribution/packages/plugin-paragraph
+          ./.deps/distribution/packages/plugin-heading
+          ./.deps/distribution/packages/plugin-mention
+      - name: Check declarations against the shared model
+        run: node .deps/editor/node_modules/typescript/bin/tsc -p tsconfig.integration.json
+      - name: Verify the split packages in Chromium
         run: node test/browser/run.mjs
-      - name: Verify consumer installation from npm tarballs
+      - name: Verify consumer installation from local tarballs
         run: node test/package-consumer.mjs
