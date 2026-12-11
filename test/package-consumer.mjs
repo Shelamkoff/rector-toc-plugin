@@ -12,14 +12,18 @@ const rector = join(deps, 'editor')
 const distribution = join(deps, 'distribution', 'packages')
 const typescript = join(rector, 'node_modules/typescript/bin/tsc')
 const vite = join(rector, 'node_modules/vite/bin/vite.js')
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+const npmCli = process.env.npm_execpath ?? (process.platform === 'win32'
+  ? join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  : null)
+const npm = npmCli ? process.execPath : 'npm'
+const npmArgs = npmCli ? [npmCli] : []
 const tempParent = await realpath(tmpdir())
 const temp = await mkdtemp(join(tempParent, 'rector-toc-consumer-'))
 const consumer = join(temp, 'consumer')
 
 async function run(command, args, cwd) {
   try {
-    const { stdout } = await exec(command, args, { cwd, timeout: 180_000, maxBuffer: 16_000_000 })
+    const { stdout } = await exec(command, args, { cwd, timeout: 180_000, maxBuffer: 16_000_000, windowsHide: true })
     return stdout.trim()
   } catch (error) {
     throw new Error(
@@ -30,7 +34,7 @@ async function run(command, args, cwd) {
   }
 }
 async function pack(directory) {
-  const output = await run(npm, ['pack', '--silent', '--ignore-scripts', '--pack-destination', temp], directory)
+  const output = await run(npm, [...npmArgs, 'pack', '--silent', '--ignore-scripts', '--pack-destination', temp], directory)
   const name = output.split(/\r?\n/).at(-1)
   if (!name?.endsWith('.tgz')) throw new Error('npm pack did not return a tarball: ' + output)
   return join(temp, name)
