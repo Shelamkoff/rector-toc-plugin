@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,20 +37,26 @@ async function pack(directory) {
 }
 
 try {
-  const packages = []
+  const modules = join(consumer, 'node_modules')
   for (const directory of [rector, join(rector, 'packages', 'model'),
     join(distribution, 'renderer'), join(distribution, 'renderer-paragraph'),
     join(deps, 'renderer-toc'), root]) {
-    packages.push(await pack(directory))
+    const archive = await pack(directory)
+    const { name } = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
+    if (!/^@shelamkoff\/rector-[a-z-]+$/.test(name)) throw new Error('Unexpected package name: ' + name)
+    const destination = join(modules, name)
+    await mkdir(destination, { recursive: true })
+    await run('tar', ['-xzf', archive, '--strip-components=1', '-C', destination], consumer)
   }
-  await mkdir(consumer)
+  for (const name of ['entities', 'dompurify', '@shelamkoff/event-bus']) {
+    await symlink(await realpath(join(root, 'node_modules', name)), join(modules, name), 'junction')
+  }
   await writeFile(join(consumer, 'package.json'), JSON.stringify({
     name: 'rector-toc-packed-consumer',
     version: '1.0.0',
     private: true,
     type: 'module',
   }))
-  await run(npm, ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', ...packages], consumer)
   await copyFile(join(root, 'test/consumer-check.mjs'), join(consumer, 'check.mjs'))
   await copyFile(join(root, 'test/consumer-check.ts'), join(consumer, 'check.ts'))
   console.log(await run(process.execPath, ['check.mjs'], consumer))

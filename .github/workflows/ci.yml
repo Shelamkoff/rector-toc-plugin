@@ -66,19 +66,25 @@ jobs:
         run: |
           npm ci --ignore-scripts
           node scripts/build-package.mjs
-      - name: Install local Rector packages
-        run: >-
-          npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links
-          ./.deps/editor ./.deps/editor/packages/model ./.deps/renderer-toc
-          ./.deps/distribution/packages/renderer
-          ./.deps/distribution/packages/renderer-paragraph
-          ./.deps/distribution/packages/renderer-heading
-          ./.deps/distribution/packages/plugin-paragraph
-          ./.deps/distribution/packages/plugin-heading
-          ./.deps/distribution/packages/plugin-mention
+      - name: Install dependencies and stage the GitHub builds
+        run: |
+          npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links ./.deps/renderer-toc
+          stage_package() {
+            target="node_modules/@shelamkoff/$2"
+            mkdir -p "$target"
+            cp "$1/package.json" "$target/"
+            cp -R "$1/dist" "$target/"
+          }
+          stage_package .deps/editor rector-core
+          stage_package .deps/editor/packages/model rector-model
+          for package in renderer renderer-paragraph renderer-heading plugin-paragraph plugin-heading plugin-mention; do
+            stage_package ".deps/distribution/packages/$package" "rector-$package"
+          done
+          ln -s "$PWD/.deps/editor/node_modules/@shelamkoff/event-bus" node_modules/@shelamkoff/event-bus
+          ln -s "$PWD/.deps/editor/node_modules/dompurify" node_modules/dompurify
       - name: Check declarations against the shared model
         run: node .deps/editor/node_modules/typescript/bin/tsc -p tsconfig.integration.json
       - name: Verify the split packages in Chromium
         run: node test/browser/run.mjs
-      - name: Verify consumer installation from local tarballs
+      - name: Verify public exports from local tarballs
         run: node test/package-consumer.mjs
