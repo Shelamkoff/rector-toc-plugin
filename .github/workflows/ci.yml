@@ -49,9 +49,33 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: Shelamkoff/rector-distribution
+          repository: Shelamkoff/rector-renderer-paragraph
           ref: main
-          path: .deps/distribution
+          path: .deps/renderer-paragraph
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Shelamkoff/rector-renderer-heading
+          ref: main
+          path: .deps/renderer-heading
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Shelamkoff/rector-plugin-paragraph
+          ref: main
+          path: .deps/plugin-paragraph
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Shelamkoff/rector-plugin-heading
+          ref: main
+          path: .deps/plugin-heading
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Shelamkoff/rector-plugin-mention
+          ref: main
+          path: .deps/plugin-mention
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -61,24 +85,20 @@ jobs:
         run: |
           npm ci --ignore-scripts
           node scripts/build-package.mjs
-      - name: Build the renderer engine and fixture extensions
-        working-directory: .deps/distribution
-        run: |
-          npm ci --ignore-scripts
-          node scripts/build-package.mjs
-      - name: Install dependencies and stage the GitHub builds
+      - name: Install dependencies and stage the local packages
         run: |
           npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links ./.deps/renderer-toc
           stage_package() {
             target="node_modules/@shelamkoff/$2"
             mkdir -p "$target"
             cp "$1/package.json" "$target/"
-            cp -R "$1/dist" "$target/"
+            cp -R "$1/$3" "$target/"
           }
-          stage_package .deps/editor rector-core
-          stage_package .deps/editor/packages/model rector-model
-          for package in renderer renderer-paragraph renderer-heading plugin-paragraph plugin-heading plugin-mention; do
-            stage_package ".deps/distribution/packages/$package" "rector-$package"
+          stage_package .deps/editor rector-core dist
+          stage_package .deps/editor/packages/model rector-model dist
+          stage_package .deps/editor/packages/renderer rector-renderer src
+          for package in renderer-paragraph renderer-heading plugin-paragraph plugin-heading plugin-mention; do
+            stage_package ".deps/$package" "rector-$package" src
           done
           ln -s "$PWD/.deps/editor/node_modules/@shelamkoff/event-bus" node_modules/@shelamkoff/event-bus
           ln -s "$PWD/.deps/editor/node_modules/dompurify" node_modules/dompurify

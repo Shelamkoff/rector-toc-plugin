@@ -9,7 +9,6 @@ const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const deps = join(root, '.deps')
 const rector = join(deps, 'editor')
-const distribution = join(deps, 'distribution', 'packages')
 const typescript = join(rector, 'node_modules/typescript/bin/tsc')
 const vite = join(rector, 'node_modules/vite/bin/vite.js')
 const npmCli = process.env.npm_execpath ?? (process.platform === 'win32'
@@ -43,7 +42,7 @@ async function pack(directory) {
 try {
   const modules = join(consumer, 'node_modules')
   for (const directory of [rector, join(rector, 'packages', 'model'),
-    join(distribution, 'renderer'), join(distribution, 'renderer-paragraph'),
+    join(rector, 'packages', 'renderer'), join(deps, 'renderer-paragraph'),
     join(deps, 'renderer-toc'), root]) {
     const archive = await pack(directory)
     const { name } = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
