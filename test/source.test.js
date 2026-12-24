@@ -369,3 +369,23 @@ test('independent subscriptions using the same callback have independent lifetim
   assert.deepEqual(received, ['First', 'First', 'Second'])
   source.destroy()
 })
+
+test('rebinding a source isolates the new editor from retirement of its predecessor', () => {
+  const source = createTocSource()
+  const first = createMockEditor(doc(heading('x', 'Previous')))
+  const next = createMockEditor(doc(heading('x', 'Revised')))
+  const old = source.bindEditor(first)
+  old()
+  const current = source.bindEditor(next)
+  old()
+  first.emit('editor:destroyed')
+  next.emit('transaction:committed', { changes: [
+    { kind: 'block.update', id: 'x', before: heading('x', 'Revised'), after: heading('x', 'Published', 3) },
+  ] })
+  assert.deepEqual(source.getHeadings().map(h => [h.text, h.level]), [['Published', 3]])
+  assert.equal(first.listeners('transaction:committed'), 0)
+  assert.equal(next.listeners('transaction:committed'), 1)
+  current()
+  source.destroy()
+  assert.equal(next.listeners('transaction:committed'), 0)
+})

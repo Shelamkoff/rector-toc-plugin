@@ -1,4 +1,7 @@
-import { tocSchema, TOC_TYPE, tocAnchorId, createTocView, tocStyleUrl } from '@shelamkoff/rector-renderer-toc/shared'
+import { ICON_SETTINGS } from '@shelamkoff/rector-model/shared/editorIcons.js'
+import { tocSchema, TOC_TYPE, tocAnchorId, createTocView } from '@shelamkoff/rector-renderer-toc/shared'
+
+const tocStyleUrl = new URL('./toc.css?no-inline', import.meta.url).href
 
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
 
@@ -18,19 +21,29 @@ function settingsPanel(context) {
   const addField = (name, field, input, onChange) => {
     const label = doc.createElement('label')
     label.className = 'rector-toc__setting'
+    label.dataset.field = field
     const span = doc.createElement('span')
     span.textContent = name
     label.append(span, input)
     panel.appendChild(label)
     controls.set(field, input)
-    input.addEventListener('change', () => {
+    const apply = () => {
+      if (!panel.isConnected || context.signal.aborted || context.isReadOnly()) return
       try { context.updateData(current => onChange(current, input)) }
       finally {
-        // Settings panels are not remounted after model-first updates. A min/max
-        // adjustment can change the other input; reconcile all live controls.
-        try { syncControls() } catch { /* The panel may have been retired. */ }
+        // Changing one heading bound can adjust the other field.
+        if (panel.isConnected && !context.signal.aborted) syncControls()
       }
-    })
+    }
+    input.addEventListener('change', apply)
+    if (field === 'title') {
+      input.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return
+        event.preventDefault()
+        event.stopPropagation()
+        apply()
+      })
+    }
   }
   const title = doc.createElement('input')
   title.type = 'text'
@@ -83,7 +96,6 @@ export function createTocPlugin(options = {}) {
     schema: tocSchema,
     capabilities: Object.freeze({
       empty: Object.freeze({ isEmpty: () => false }),
-      settings: Object.freeze({ kind: 'panel', render: settingsPanel }),
     }),
     setup(context) {
       let destroyed = false
@@ -118,6 +130,13 @@ export function createTocPlugin(options = {}) {
             element: view.element,
             read() { return { ...data } },
             update(next) { data = tocSchema.encode(next).data; updateView(source.getHeadings()) },
+            tuneItems() {
+              if (destroyed || instanceDestroyed || blockContext.signal.aborted || blockContext.isReadOnly()) return []
+              return [{
+                id: 'toc-settings', label: context.t('settings', 'Settings'), icon: ICON_SETTINGS,
+                render: () => settingsPanel(blockContext),
+              }]
+            },
             setReadOnly() {},
             focus() { view.element.focus?.() },
             destroy() {

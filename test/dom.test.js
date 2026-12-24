@@ -89,15 +89,26 @@ test('block plugin produces a usable Rector v2 contract and updates a live view'
   source.destroy()
 })
 
-test('settings panel commits schema-compatible single transactions', () => {
+test('tune settings commit schema-compatible single transactions', t => {
   const source = createTocSource()
   const def = createTocPlugin({ source })
+  const controller = new AbortController()
+  const runtime = def.setup({ t: (_key, fallback) => fallback })
   let current = def.schema.createDefault()
-  const panel = def.capabilities.settings.render({
+  let readOnly = false
+  const block = runtime.create(current, {
     ownerDocument: document,
+    signal: controller.signal,
+    isReadOnly: () => readOnly,
     getData: () => current,
     updateData: producer => { current = def.schema.encode(producer(current)).data },
   })
+  t.after(() => { controller.abort(); block.destroy(); runtime.destroy(); source.destroy() })
+  assert.equal(def.capabilities.settings, undefined)
+  const [settings] = block.tuneItems()
+  assert.equal(settings.id, 'toc-settings')
+  const panel = settings.render()
+  panel.isConnected = true
   const [title, minLevel, maxLevel, numbered] = panel.children.map(label => label.children[1])
   title.value = 'Navigation'; title.emit('change', {})
   minLevel.value = '5'; minLevel.emit('change', {})
@@ -106,7 +117,12 @@ test('settings panel commits schema-compatible single transactions', () => {
   assert.deepEqual(current, { title: 'Navigation', minLevel: 3, maxLevel: 3, numbered: true })
   assert.equal(minLevel.value, '3', 'panel must reflect auto-adjusted minimum')
   assert.equal(maxLevel.value, '3', 'panel must reflect canonical maximum')
-  source.destroy()
+  assert.equal(settings.render().children[0].children[1].value, current.title)
+  panel.isConnected = false
+  title.value = 'Retired'; title.emit('change', {})
+  assert.equal(current.title, 'Navigation')
+  readOnly = true
+  assert.deepEqual(block.tuneItems(), [])
 })
 
 test('navigation inside editor scrolls only its own target and cleans click handlers', () => {
@@ -216,4 +232,48 @@ test('a rejected initial TOC block data releases its detached navigation listene
   assert.ok(navigation)
   assert.equal(navigation.events.get('click')?.size ?? 0, 0,
     'invalid initial TOC data must not leak a view event listener')
+})
+
+test('an empty outline remains a focusable block and receives new headings while read-only', () => {
+  const source = createTocSource({ document: { version: '2.0.0', blocks: [] } })
+  const definition = createTocPlugin({ source, injectStyles: false })
+  const controller = new AbortController()
+  const runtime = definition.setup({ ownerDocument: document, signal: controller.signal })
+  const initial = definition.schema.createDefault()
+  const block = runtime.create(initial, {
+    ownerDocument: document, signal: controller.signal, isReadOnly: () => false,
+  })
+  try {
+    assert.equal(definition.capabilities.empty.isEmpty(initial), false)
+    block.setReadOnly(true)
+    block.focus()
+    assert.equal(block.element.focused, true)
+    source.setDocument(documentData)
+    assert.equal(block.element.children[1].children[0].children[0].textContent, 'Start')
+    assert.deepEqual(block.read(), initial)
+  } finally {
+    controller.abort()
+    block.destroy()
+    runtime.destroy()
+    source.destroy()
+  }
+})
+
+test('the TOC rejects incomplete adapters and preserves an explicitly supplied stylesheet', () => {
+  const source = createTocSource()
+  try {
+    assert.throws(() => source.bindEditor({ save() {} }), /editor handle/)
+    assert.throws(() => createTocPlugin({ source: {} }), /source/)
+    assert.throws(() => createTocPlugin({ source, navigate: true }), /navigate/)
+    assert.throws(() => createTocPlugin({ source, css: 42 }), /css/)
+    const custom = createTocPlugin({ source, css: 'local-toc.css', injectStyles: false })
+    assert.deepEqual(custom.styles, ['local-toc.css'])
+    const broken = createTocPlugin({ source: { getHeadings: () => [], subscribe() {} } })
+    const runtime = broken.setup({})
+    try {
+      assert.throws(() => runtime.create(broken.schema.createDefault(), {
+        ownerDocument: document, signal: new AbortController().signal,
+      }), /unsubscribe/)
+    } finally { runtime.destroy() }
+  } finally { source.destroy() }
 })

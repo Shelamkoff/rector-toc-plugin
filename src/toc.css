@@ -21,9 +21,40 @@
 .rector-toc__link:hover { text-decoration: underline; text-underline-offset: 0.15em; }
 .rector-toc__link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
 .rector-toc__empty { opacity: 0.65; margin: 0; }
-.rector-toc__settings { display: grid; gap: 0.65rem; min-width: 200px; padding: 0.5rem; }
-.rector-toc__setting { display: grid; gap: 0.25rem; font-size: 0.9em; }
-.rector-toc__setting input:not([type='checkbox']),
-.rector-toc__setting select { font: inherit; width: 100%; }
-.rector-toc__setting input[type='checkbox'] { justify-self: start; }
+.rector-toc__settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  padding: 0.25rem 0.5rem 0.5rem;
+}
+.rector-toc__setting {
+  display: grid;
+  align-content: end;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  color: var(--oe-text-2);
+  font-size: var(--oe-control-font-size, 0.875rem);
+}
+.rector-toc__setting:is([data-field='title'], [data-field='numbered']) { grid-column: 1 / -1; }
+.rector-toc__setting[data-field='numbered'] { display: flex; align-items: center; gap: 0.5rem; }
+.rector-toc__setting :is(input[type='text'], select) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--oe-control-height-compact, 2rem);
+  padding: 0 0.5rem;
+  border: 1px solid var(--oe-field-border, #808080);
+  border-radius: var(--oe-control-radius, 6px);
+  background-color: var(--oe-input-bg, Field);
+  color: var(--oe-text-1, FieldText);
+  font: inherit;
+}
+.rector-toc__setting :is(input[type='text'], select):hover:not(:disabled, :focus) {
+  border-color: var(--oe-field-border-hover, #969696);
+}
+.rector-toc__setting :is(input[type='text'], select):focus {
+  border-color: var(--oe-focus-ring, Highlight);
+  outline: 1px solid var(--oe-focus-ring, Highlight);
+  outline-offset: -2px;
+}
 @media (prefers-reduced-motion: reduce) { .rector-toc__link { scroll-behavior: auto; } }
