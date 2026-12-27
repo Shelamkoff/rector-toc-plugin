@@ -1,6 +1,6 @@
 {
   "name": "@shelamkoff/rector-toc-plugin",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Live table of contents block plugin for Rector",
   "type": "module",
   "license": "MIT",
@@ -25,7 +25,7 @@
     "check": "npm test && npm pack --dry-run"
   },
   "peerDependencies": {
-    "@shelamkoff/rector-model": "^2.0.1"
+    "@shelamkoff/rector-model": "^2.0.2"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
@@ -35,7 +35,7 @@
     "url": "https://github.com/Shelamkoff/rector-toc-plugin.git"
   },
   "dependencies": {
-    "@shelamkoff/rector-renderer-toc": "^0.1.0"
+    "@shelamkoff/rector-renderer-toc": "^0.1.1"
   },
   "devDependencies": {
     "typescript": "~5.9.3"
