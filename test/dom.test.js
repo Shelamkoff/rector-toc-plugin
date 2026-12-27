@@ -93,7 +93,8 @@ test('tune settings commit schema-compatible single transactions', t => {
   const source = createTocSource()
   const def = createTocPlugin({ source })
   const controller = new AbortController()
-  const runtime = def.setup({ t: (_key, fallback) => fallback })
+  const translations = { settingsTitle: 'Titel', minLevel: 'Erste Ebene', maxLevel: 'Letzte Ebene', numbered: 'Nummeriert' }
+  const runtime = def.setup({ t: (key, fallback) => translations[key] ?? fallback })
   let current = def.schema.createDefault()
   let readOnly = false
   const block = runtime.create(current, {
@@ -109,6 +110,7 @@ test('tune settings commit schema-compatible single transactions', t => {
   assert.equal(settings.id, 'toc-settings')
   const panel = settings.render()
   panel.isConnected = true
+  assert.deepEqual(panel.children.map(label => label.children[0].textContent), Object.values(translations))
   const [title, minLevel, maxLevel, numbered] = panel.children.map(label => label.children[1])
   title.value = 'Navigation'; title.emit('change', {})
   minLevel.value = '5'; minLevel.emit('change', {})
@@ -276,4 +278,21 @@ test('the TOC rejects incomplete adapters and preserves an explicitly supplied s
       }), /unsubscribe/)
     } finally { runtime.destroy() }
   } finally { source.destroy() }
+})
+
+test('the editor localizes the empty outline and preserves an authored title', () => {
+  const source = createTocSource({ document: { version: '2.0.0', blocks: [] } })
+  const definition = createTocPlugin({ source, injectStyles: false })
+  const controller = new AbortController()
+  const t = (key, fallback) => ({ title: 'Inhalt', noHeadings: 'Keine Überschriften' })[key] ?? fallback
+  const context = { ownerDocument: document, signal: controller.signal, t }
+  const runtime = definition.setup(context)
+  const data = { ...definition.schema.createDefault(), title: '' }
+  const block = runtime.create(data, { ...context, isReadOnly: () => false })
+  try {
+    assert.equal(block.element.textContent, 'Keine Überschriften')
+    assert.equal(block.element.getAttribute('aria-label'), 'Inhalt')
+    block.update({ ...data, title: 'Overview' })
+    assert.equal(block.element.getAttribute('aria-label'), 'Overview')
+  } finally { controller.abort(); block.destroy(); runtime.destroy(); source.destroy() }
 })

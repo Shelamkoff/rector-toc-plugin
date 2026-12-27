@@ -5,7 +5,7 @@ const tocStyleUrl = new URL('./toc.css?no-inline', import.meta.url).href
 
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
 
-function settingsPanel(context) {
+function settingsPanel(context, translate) {
   const doc = context.ownerDocument
   const panel = doc.createElement('div')
   panel.className = 'rector-toc__settings'
@@ -23,7 +23,7 @@ function settingsPanel(context) {
     label.className = 'rector-toc__setting'
     label.dataset.field = field
     const span = doc.createElement('span')
-    span.textContent = name
+    span.textContent = translate(field === 'title' ? 'settingsTitle' : field, name)
     label.append(span, input)
     panel.appendChild(label)
     controls.set(field, input)
@@ -102,7 +102,9 @@ export function createTocPlugin(options = {}) {
       return {
         create(initial, blockContext) {
           if (destroyed) throw new Error('TOC runtime is destroyed')
-          const view = createTocView(blockContext.ownerDocument, { anchorPrefix, navigate })
+          const view = createTocView(blockContext.ownerDocument, {
+            anchorPrefix, navigate, translate: options.translate ?? (context.t && ((key, fallback) => context.t(key, fallback))),
+          })
           try {
           let data = tocSchema.encode(initial).data
           let instanceDestroyed = false
@@ -134,7 +136,7 @@ export function createTocPlugin(options = {}) {
               if (destroyed || instanceDestroyed || blockContext.signal.aborted || blockContext.isReadOnly()) return []
               return [{
                 id: 'toc-settings', label: context.t('settings', 'Settings'), icon: ICON_SETTINGS,
-                render: () => settingsPanel(blockContext),
+                render: () => settingsPanel(blockContext, (key, fallback) => context.t(key, fallback)),
               }]
             },
             setReadOnly() {},

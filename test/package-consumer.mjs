@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const exec = promisify(execFile)
@@ -51,8 +51,9 @@ try {
     await mkdir(destination, { recursive: true })
     await run('tar', ['-xzf', archive, '--strip-components=1', '-C', destination], consumer)
   }
+  const sharedDependencies = resolve(process.env.RECTOR_TEST_GRAPH ?? root, 'node_modules')
   for (const name of ['entities', 'dompurify', '@shelamkoff/event-bus']) {
-    await symlink(await realpath(join(root, 'node_modules', name)), join(modules, name), 'junction')
+    await symlink(await realpath(join(sharedDependencies, name)), join(modules, name), 'junction')
   }
   await writeFile(join(consumer, 'package.json'), JSON.stringify({
     name: 'rector-toc-packed-consumer',
@@ -81,10 +82,12 @@ try {
   const assets = join(consumer, 'dist/assets')
   const stylesheets = (await readdir(assets)).filter(name => name.endsWith('.css'))
   const contents = await Promise.all(stylesheets.map(name => readFile(join(assets, name), 'utf8')))
-  if (!contents.some(css => css.includes('.rector-toc'))) {
-    throw new Error('Vite must emit a separate TOC stylesheet for the packed consumer')
+  const rendererCss = contents.find(css => css.includes('.rector-toc--outline'))
+  const editorCss = contents.find(css => css.includes('.rector-toc__setting') && css !== rendererCss)
+  if (!rendererCss || !editorCss) {
+    throw new Error('Vite must emit the separate editor and renderer TOC stylesheets')
   }
-  console.log('packed consumer: Vite emits a separate TOC stylesheet')
+  console.log('packed consumer: Vite emits both TOC stylesheets')
 } finally {
   const checked = await realpath(temp)
   if (dirname(checked) !== tempParent || !basename(checked).startsWith('rector-toc-consumer-')) {

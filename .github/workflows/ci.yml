@@ -19,13 +19,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Shelamkoff/rector-renderer-toc
-          ref: main
+          ref: db57a18699ad7792e826e60c1c241235415a1a6a
           path: .deps/renderer-toc
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Shelamkoff/editor
+          ref: fe17db6716aa198f649374e36422d5dfeef48304
+          path: .deps/editor
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: ${{ matrix.node }}
-      - run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links ./.deps/renderer-toc
+      - name: Build the model peer
+        working-directory: .deps/editor
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links ./.deps/renderer-toc ./.deps/editor/packages/model
       - run: npm test
       - run: npm pack --dry-run --ignore-scripts
 
@@ -38,7 +49,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Shelamkoff/rector-renderer-toc
-          ref: main
+          ref: db57a18699ad7792e826e60c1c241235415a1a6a
           path: .deps/renderer-toc
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

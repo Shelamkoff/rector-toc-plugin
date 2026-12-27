@@ -79,8 +79,8 @@ async function dispatchInput(cdp, input) {
     await cdp.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: input.motion }],
     })
-  } else if (input.key === 'Enter') {
-    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }
+  } else if (input.key === 'Enter' || input.key === 'Tab') {
+    const key = { key: input.key, code: input.key, windowsVirtualKeyCode: input.key === 'Enter' ? 13 : 9 }
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
   } else {

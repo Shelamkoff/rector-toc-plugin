@@ -163,8 +163,24 @@ try {
   scroller.style.height = '250px'
   editor = mountEditor(source)
   const reducedEditor = navigation()
-  assert(!await observeScroll(reducedEditor.heading, () => click(reducedEditor.link)) && location.href === start.url,
-    'reduced-motion editor navigation scrolls locally without animation')
+  const keyboardContinuation = async ({ heading, link }) => {
+    const selector = 'h1,h2,h3,h4,h5,h6'
+    const destination = heading.matches(selector) ? heading : heading.querySelector(selector) ?? heading
+    const next = document.createElement('button')
+    next.type = 'button'
+    next.textContent = 'After heading'
+    destination.after(next)
+    const scope = heading.getRootNode()
+    try {
+      link.focus({ preventScroll: true })
+      await input({ key: 'Enter' })
+      assert(scope.activeElement === destination, 'keyboard navigation focuses the local heading')
+      await input({ key: 'Tab' })
+      assert(scope.activeElement === next, 'Tab continues after the local heading: ' + scope.activeElement?.outerHTML.slice(0, 160))
+    } finally { next.remove() }
+  }
+  assert(!await observeScroll(reducedEditor.heading, () => keyboardContinuation(reducedEditor)) && location.href === start.url,
+    'reduced-motion editor keyboard navigation scrolls locally without animation')
 
   scroller.scrollTop = 0
   const modifiedActivations = []
@@ -190,6 +206,10 @@ try {
   const shadow = navigation(shadowArticle)
   assert(await observeScroll(shadow.heading, () => click(shadow.link)) && location.href === start.url,
     'trusted shadow document links animate locally and preserve the page URL')
+  await input({ motion: 'reduce' })
+  await keyboardContinuation(shadow)
+  assert(location.href === start.url, 'shadow keyboard navigation preserves the page URL')
+  await input({ motion: 'no-preference' })
   renderer.destroy()
   shadowHost.remove()
 
