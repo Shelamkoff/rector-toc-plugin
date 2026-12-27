@@ -36,7 +36,11 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
-      - run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links ./.deps/renderer-toc ./.deps/editor/packages/model
+      - name: Install dependencies and link the built model peer
+        run: |
+          npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund --no-save --package-lock=false --install-links ./.deps/renderer-toc
+          ln -s "$PWD/.deps/editor/packages/model" node_modules/@shelamkoff/rector-model
+          node --input-type=module -e "import '@shelamkoff/rector-model/shared/editorIcons.js'"
       - run: npm test
       - run: npm pack --dry-run --ignore-scripts
 
