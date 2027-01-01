@@ -10,7 +10,7 @@ export function createTocSource(options = {}) {
   // Use the immutable transaction payload rather than serializing the entire
   // document on every native keystroke. Structural/multi-block changes and
   // stale external snapshots deliberately fall back to editor.save().
-  const applySingleHeadingUpdate = (changes, assertActive) => {
+  const applySingleHeadingUpdate = (changes, assertActive, publish) => {
     if (!Array.isArray(changes) || changes.length !== 1) return false
     const change = changes[0]
     if (change.kind !== 'block.update' || change.before?.type !== 'heading'
@@ -28,7 +28,7 @@ export function createTocSource(options = {}) {
     if (!before || !after || !sameHeadings([headings[index]], [before])) return false
     const next = [...headings]
     next[index] = after
-    publishHeadings(Object.freeze(next))
+    publish(Object.freeze(next))
     return true
   }
 
@@ -44,6 +44,14 @@ export function createTocSource(options = {}) {
     const assertActive = () => {
       if (!active) throw new Error('TOC source retired during editor binding')
     }
+    // Only patch the last successful editor projection. A subscriber can
+    // replace the snapshot or trigger a nested edit during publication.
+    let projected = null
+    const publish = next => {
+      const current = source.getHeadings()
+      projected = sameHeadings(current, next) ? current : next
+      publishHeadings(next)
+    }
     const publishEditorDocument = () => {
       const { next } = captureProjection(() => {
         const documentData = editor.save()
@@ -52,7 +60,7 @@ export function createTocSource(options = {}) {
         assertActive()
         return projection
       })
-      publishHeadings(next)
+      publish(next)
     }
     const unbind = () => {
       if (!active) return
@@ -82,8 +90,13 @@ export function createTocSource(options = {}) {
             && (change.before?.type === 'heading' || change.after?.type === 'heading'))
         if (relevant) {
           try {
-            if (!applySingleHeadingUpdate(event.changes, assertActive)) publishEditorDocument()
-          } catch (error) { report(error) }
+            if (source.getHeadings() !== projected || !applySingleHeadingUpdate(event.changes, assertActive, publish)) {
+              publishEditorDocument()
+            }
+          } catch (error) {
+            projected = null
+            report(error)
+          }
         }
       })
       if (typeof committed !== 'function') throw new TypeError('Editor event subscription must return an unsubscribe function')

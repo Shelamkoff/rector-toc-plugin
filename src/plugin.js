@@ -38,7 +38,7 @@ function settingsPanel(context, translate) {
     input.addEventListener('change', apply)
     if (field === 'title') {
       input.addEventListener('keydown', event => {
-        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return
+        if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
         event.preventDefault()
         event.stopPropagation()
         apply()

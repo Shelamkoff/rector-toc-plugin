@@ -208,6 +208,48 @@ test('binding observes a heading edit triggered by initial TOC subscribers', () 
 })
 
 
+for (const cause of ['external document', 'projection failure']) {
+  test('the next heading edit resynchronizes the entire outline after an ' + cause, t => {
+    const first = heading('a', 'First')
+    const second = heading('b', 'Second')
+    const editor = createMockEditor(doc(first, second))
+    const errors = []
+    let fail = false
+    const source = createTocSource({
+      textFromBlock(block) {
+        if (fail) { fail = false; throw new Error('Heading unavailable') }
+        return block.data.text
+      },
+      onError: error => errors.push(error.message),
+    })
+    t.after(() => source.destroy())
+    source.bindEditor(editor)
+    const update = (before, after) => editor.emit('transaction:committed', {
+      changes: [{ kind: 'block.update', id: before.id, before, after }],
+    })
+    const revised = heading('b', 'Revised')
+    if (cause === 'external document') {
+      source.setDocument(doc(first, heading('c', 'Other')))
+    } else {
+      fail = true
+      editor.setDocument(doc(first, revised))
+      update(second, revised)
+      assert.deepEqual(errors, ['Heading unavailable'])
+    }
+    const changed = heading('a', 'Changed')
+    const last = cause === 'external document' ? second : revised
+    editor.setDocument(doc(changed, last))
+    update(first, changed)
+    assert.deepEqual(source.getHeadings().map(item => [item.id, item.text]), [
+      ['a', 'Changed'], ['b', last.data.text],
+    ])
+    editor.setDocument(doc(first, last))
+    update(changed, first)
+    assert.deepEqual(source.getHeadings().map(item => item.text), ['First', last.data.text])
+    assert.equal(editor.saves, 2, 'the following edit can use incremental projection again')
+  })
+}
+
 test('single heading edits use committed block changes without saving the entire document', () => {
   const originalHeading = heading('h', 'Before')
   const editor = createMockEditor(doc(
